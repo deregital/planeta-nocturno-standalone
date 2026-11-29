@@ -919,6 +919,192 @@ async function main() {
   );
 
   await check(
+    'PAYPAL',
+    'PayPal: credenciales, cotización manual, cobro al volver o por aviso, y una orden vieja no se cobra',
+    async () => {
+      const host = new URL(instance.publicUrl).host;
+      const asPlatform = {
+        host,
+        'x-forwarded-host': host,
+        'x-forwarded-proto': 'https',
+      };
+      const offered = async () =>
+        (await anon.payments.checkoutOptions()).find(
+          (o) => o.method === 'PAYPAL',
+        );
+      const statusOf = async (id: string) =>
+        (
+          await raw.query<{ status: string; details: { usd?: string } | null }>(
+            'SELECT status, "paymentDetails" AS details FROM "ticketGroup" WHERE id = $1',
+            [id],
+          )
+        ).rows[0];
+
+      const before = await admin.payments.paypalSettings();
+      assert(before.clientId === null, 'ya había una cuenta de PayPal');
+
+      await rejects(
+        admin.payments.savePayPalCredentials({
+          clientId: process.env.PAYPAL_CLIENT_ID!,
+          clientSecret: 'secret-que-no-es-el-de-la-app',
+          sandbox: true,
+        }),
+        'BAD_REQUEST',
+      );
+      const saved = await admin.payments.savePayPalCredentials({
+        clientId: process.env.PAYPAL_CLIENT_ID!,
+        clientSecret: process.env.PAYPAL_CLIENT_SECRET!,
+        sandbox: true,
+      });
+      assert(saved.webhook, 'no registró el aviso en PayPal');
+
+      try {
+        // Sin cotización no se puede cobrar en dólares: no se ofrece.
+        assert(!(await offered()), 'ofrece PayPal sin cotización');
+        await admin.payments.setPayPalUsdRate({ usdRate: 1000 });
+        assert(
+          (await offered())?.usdRate === 1000,
+          'no ofrece PayPal con la cotización',
+        );
+
+        // Guardar de nuevo sin el secret (misma app) lo conserva.
+        await admin.payments.savePayPalCredentials({
+          clientId: process.env.PAYPAL_CLIENT_ID!,
+          clientSecret: null,
+          sandbox: true,
+        });
+
+        const e = event('fiesta-paga');
+        const startPayPal = async () => {
+          const group = await reserve('fiesta-paga', 'General');
+          const ticket = buyer(type('fiesta-paga', 'General').id, group, e.id);
+          await anon.emittedTickets.createMany([ticket]);
+          const start = await anon.payments.start({
+            ticketGroupId: group,
+            method: 'PAYPAL',
+          });
+          assert(start.type === 'redirect', 'PayPal no lleva a pagar');
+          return {
+            group,
+            ticket,
+            url: start.type === 'redirect' ? start.url : '',
+          };
+        };
+        const approve = (url: string, action: 'approve' | 'approve-webhook') =>
+          fetch(url, {
+            method: 'POST',
+            headers: { 'content-type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({ action }).toString(),
+            redirect: 'manual',
+          });
+        const returnFrom = async (approved: Response) => {
+          const back = new URL(approved.headers.get('location')!);
+          const response = await fetch(
+            `${NEXT}${back.pathname}${back.search}`,
+            {
+              headers: asPlatform,
+              redirect: 'manual',
+            },
+          );
+          return {
+            status: response.status,
+            location: new URL(
+              response.headers.get('location') ?? 'about:blank',
+            ),
+          };
+        };
+
+        // Vuelve de PayPal: se cobra en dólares y se entregan los tickets.
+        const a = await startPayPal();
+        const {
+          rows: [{ total }],
+        } = await raw.query<{ total: string }>(
+          'SELECT "totalAmount" AS total FROM "ticketGroup" WHERE id = $1',
+          [a.group],
+        );
+        const expectedUsd = (
+          Math.ceil((Number(total) * 100) / 1000) / 100
+        ).toFixed(2);
+        assert(
+          (await statusOf(a.group))?.details?.usd === expectedUsd,
+          `cobra ${(await statusOf(a.group))?.details?.usd} y no ${expectedUsd}`,
+        );
+        const back = await returnFrom(await approve(a.url, 'approve'));
+        assert(
+          back.status === 303 &&
+            back.location.pathname === `/tickets/${a.group}` &&
+            back.location.searchParams.get('paypal') === 'paid',
+          `la vuelta va a ${back.status} ${back.location}`,
+        );
+        assert(
+          (await statusOf(a.group))?.status === 'PAID',
+          'no quedó pagada al volver',
+        );
+        // El aviso del cobro llega después y no vuelve a mandar los tickets.
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        assert(
+          mailsTo(a.ticket.mail) === 1,
+          `mandó ${mailsTo(a.ticket.mail)} mails`,
+        );
+
+        // Aprueba y cierra PayPal sin volver: lo cobra el aviso.
+        const b = await startPayPal();
+        const viaWebhook = await (
+          await approve(b.url, 'approve-webhook')
+        ).json();
+        assert(
+          viaWebhook.webhooks?.[0]?.status === 200,
+          `aviso: ${JSON.stringify(viaWebhook.webhooks)}`,
+        );
+        assert(
+          (await statusOf(b.group))?.status === 'PAID',
+          'el aviso no cobró la compra',
+        );
+
+        // Reintenta con otra orden: aprobar la vieja no cobra nada.
+        const c = await startPayPal();
+        const retry = await anon.payments.start({
+          ticketGroupId: c.group,
+          method: 'PAYPAL',
+        });
+        assert(
+          retry.type === 'redirect' && retry.url !== c.url,
+          'el reintento no creó otra orden',
+        );
+        const stale = await returnFrom(await approve(c.url, 'approve'));
+        assert(
+          stale.location.searchParams.get('paypal') === 'expired',
+          `orden vieja: ${stale.location}`,
+        );
+        assert(
+          (await statusOf(c.group))?.status === 'BOOKED',
+          'cobró una orden vieja',
+        );
+
+        // Un aviso de una orden que PayPal no conoce no rompe nada.
+        const unknown = await fetch(`${NEXT}/api/payments/paypal`, {
+          method: 'POST',
+          headers: { ...asPlatform, 'content-type': 'application/json' },
+          body: JSON.stringify({
+            event_type: 'CHECKOUT.ORDER.APPROVED',
+            resource: { id: 'PPO-DESCONOCIDA' },
+          }),
+        });
+        assert(unknown.status === 200, `aviso desconocido: ${unknown.status}`);
+
+        for (const group of [a, b, c]) {
+          await raw.query('DELETE FROM "ticketGroup" WHERE id = $1', [
+            group.group,
+          ]);
+        }
+      } finally {
+        await admin.payments.removePayPal();
+      }
+      assert(!(await offered()), 'PayPal sigue ofrecido sin credenciales');
+    },
+  );
+
+  await check(
     'BLOQUEO',
     'oculto se entra por link; bloqueado no entra nadie del público',
     async () => {

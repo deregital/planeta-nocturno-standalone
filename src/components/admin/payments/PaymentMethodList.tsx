@@ -63,7 +63,15 @@ const DISCONNECT_COPY: Partial<
     description:
       'Los compradores dejan de ver la transferencia inmediata. Para volver a usarla tenés que conectar Talo de nuevo.',
   },
+  PAYPAL: {
+    title: '¿Desconectar PayPal?',
+    description:
+      'Se borran las credenciales y los compradores dejan de ver PayPal. La cotización queda guardada por si lo volvés a conectar.',
+  },
 };
+
+/** Medios que, conectados, se pueden seguir editando (la cotización de PayPal). */
+const EDITABLE_WHEN_CONNECTED: ReadonlySet<Method> = new Set(['PAYPAL']);
 
 /** El modal que hay que abrir al volver de conectar (Mercado Pago, Talo). */
 function methodFromReturn(params: URLSearchParams): Method | null {
@@ -105,6 +113,7 @@ export function PaymentMethodList({
     await Promise.all([
       utils.payments.methods.invalidate(),
       utils.payments.taloConnection.invalidate(),
+      utils.payments.paypalSettings.invalidate(),
       utils.mercadoPago.getTransferAlias.invalidate(),
     ]);
     router.refresh();
@@ -130,7 +139,12 @@ export function PaymentMethodList({
     onSuccess: disconnected('La transferencia quedó'),
     onError: onDisconnectError,
   });
-  const removing = removeTalo.isPending || removeAlias.isPending;
+  const removePayPal = trpc.payments.removePayPal.useMutation({
+    onSuccess: disconnected('PayPal'),
+    onError: onDisconnectError,
+  });
+  const removing =
+    removeTalo.isPending || removeAlias.isPending || removePayPal.isPending;
 
   const openItem = methods.find((item) => item.method === open);
   const confirmCopy = confirming ? DISCONNECT_COPY[confirming] : undefined;
@@ -200,8 +214,28 @@ export function PaymentMethodList({
                 </Label>
               </div>
 
+              {item.detail && (
+                <p className='text-sm break-words text-muted-foreground'>
+                  {item.detail}
+                </p>
+              )}
+
               {connected ? (
-                disconnectButton(item)
+                EDITABLE_WHEN_CONNECTED.has(item.method) ? (
+                  <div className='mt-auto flex flex-col gap-2'>
+                    <Button
+                      type='button'
+                      variant='outline'
+                      className='w-full'
+                      onClick={() => setOpen(item.method)}
+                    >
+                      Configurar
+                    </Button>
+                    {disconnectButton(item)}
+                  </div>
+                ) : (
+                  disconnectButton(item)
+                )
               ) : (
                 <Button
                   type='button'
@@ -281,7 +315,9 @@ export function PaymentMethodList({
                 onClick={() =>
                   confirming === 'TALO'
                     ? removeTalo.mutate()
-                    : removeAlias.mutate({ transferAlias: null })
+                    : confirming === 'PAYPAL'
+                      ? removePayPal.mutate()
+                      : removeAlias.mutate({ transferAlias: null })
                 }
               >
                 Sí, desconectar

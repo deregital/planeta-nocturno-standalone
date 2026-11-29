@@ -1,14 +1,40 @@
 'use client';
 
+import { useState } from 'react';
+
 import {
   PAYMENT_BRANDS,
   PaymentMethodIcon,
 } from '@/components/payments/payment-brand';
+import { arsToUsd, formatUsd } from '@/lib/payments/paypal-usd';
 import { cn } from '@/lib/utils';
 import { type RouterOutputs } from '@/server/routers/app';
 
 export type CheckoutPaymentOption =
   RouterOutputs['payments']['checkoutOptions'][number];
+
+/**
+ * Cuánto se cobra en dólares un medio que no cobra en pesos (PayPal). null si
+ * cobra en pesos.
+ */
+export function UsdAmountNote({
+  option,
+  totalPrice,
+}: {
+  option: CheckoutPaymentOption | undefined;
+  totalPrice: number;
+}) {
+  if (!option?.usdRate || totalPrice <= 0) return null;
+  return (
+    <p className='mt-2 text-sm break-words text-muted-foreground'>
+      Con {option.label} pagás{' '}
+      <span className='font-semibold text-foreground'>
+        {formatUsd(arsToUsd(totalPrice, option.usdRate))}
+      </span>{' '}
+      (en dólares).
+    </p>
+  );
+}
 
 /**
  * Elección del medio de pago: el ícono primero y el nombre abajo, con el
@@ -17,16 +43,27 @@ export type CheckoutPaymentOption =
 export function PaymentMethodPicker({
   options,
   defaultValue,
+  totalPrice,
 }: {
   options: CheckoutPaymentOption[];
   defaultValue?: string;
+  totalPrice: number;
 }) {
-  const selected =
+  const initial =
     options.find((option) => option.method === defaultValue)?.method ??
     options[0]?.method;
+  const [selected, setSelected] = useState(initial);
 
   return (
-    <fieldset className='mt-8 flex min-w-0 flex-col'>
+    <fieldset
+      className='mt-8 flex min-w-0 flex-col'
+      onChange={(event) => {
+        const target = event.target as HTMLInputElement;
+        if (target.name === 'paymentMethod') {
+          setSelected(target.value as typeof initial);
+        }
+      }}
+    >
       <legend className='mb-3 text-lg font-semibold'>
         ¿Cómo querés pagar?
       </legend>
@@ -49,7 +86,7 @@ export function PaymentMethodPicker({
               type='radio'
               name='paymentMethod'
               value={option.method}
-              defaultChecked={option.method === selected}
+              defaultChecked={option.method === initial}
               className='sr-only'
             />
             <PaymentMethodIcon method={option.method} className='size-10' />
@@ -59,6 +96,10 @@ export function PaymentMethodPicker({
           </label>
         ))}
       </div>
+      <UsdAmountNote
+        option={options.find((option) => option.method === selected)}
+        totalPrice={totalPrice}
+      />
     </fieldset>
   );
 }

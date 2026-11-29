@@ -6,6 +6,7 @@ import MercadoPagoOAuth from '@/components/admin/oauth/MercadoPagoOAuth';
 import MercadoPagoUnlinkDialog from '@/components/admin/oauth/MercadoPagoUnlinkDialog';
 import { TransferAliasForm } from '@/components/admin/oauth/TransferAliasField';
 import { PaymentMethodList } from '@/components/admin/payments/PaymentMethodList';
+import { PayPalSettings } from '@/components/admin/payments/PayPalSettings';
 import { TaloConnect } from '@/components/admin/payments/TaloConnect';
 import LocationList from '@/components/location/LocationList';
 import { SETTINGS_PAGE_PERMISSIONS } from '@/lib/rbac/navigation';
@@ -58,6 +59,7 @@ export default async function Page() {
               ),
               TRANSFER: <TransferAliasForm />,
               TALO: <TaloConnect />,
+              PAYPAL: <PayPalSettings />,
             }}
             disconnect={{
               // Mercado Pago confirma la desvinculación por mail.

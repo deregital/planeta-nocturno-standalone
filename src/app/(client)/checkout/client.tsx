@@ -23,6 +23,7 @@ import {
 import {
   type CheckoutPaymentOption,
   PaymentMethodPicker,
+  UsdAmountNote,
 } from '@/app/(client)/checkout/payment-method-picker';
 import FormInputGender from '@/components/checkout/FormInputGender';
 import { HoldCountdown } from '@/components/checkout/HoldCountdown';
@@ -739,7 +740,12 @@ export default function CheckoutClient({
           <PaymentMethodPicker
             options={paymentOptions}
             defaultValue={state.formData?.paymentMethod}
+            totalPrice={totalPrice}
           />
+        )}
+        {/* Con un solo medio no hay elección, pero si cobra en dólares se avisa. */}
+        {paymentOptions.length === 1 && (
+          <UsdAmountNote option={paymentOptions[0]} totalPrice={totalPrice} />
         )}
         <div className='mt-6 flex flex-col gap-1'>
           <div className='flex items-start gap-3'>

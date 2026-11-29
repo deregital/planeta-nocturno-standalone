@@ -40,6 +40,7 @@ rapido() {
   step "videos de ayuda" npm run -s test:guide-videos
   step "importación de usuarios" npm run -s test:user-import
   step "cuenta regresiva de la reserva" npm run -s test:hold-countdown
+  step "pesos a dólares para PayPal" npm run -s test:paypal-usd
 }
 
 levantar_stack() {

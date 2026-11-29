@@ -18,6 +18,8 @@ const MOCKED_HOSTS = [
   /\.amazonaws\.com$/,
   /(^|\.)talo\.com\.ar$/,
   /^talo\.mock\.test$/,
+  /(^|\.)paypal\.com$/,
+  /^paypal\.mock\.test$/,
 ];
 
 const isMockedHost = (host) => MOCKED_HOSTS.some((re) => re.test(host ?? ''));
