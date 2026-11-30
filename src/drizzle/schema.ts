@@ -40,6 +40,7 @@ export const paymentMethod = pgEnum('PaymentMethod', [
   'TRANSFER',
   'ON_SITE',
   'TALO',
+  'PAYPAL',
 ]);
 export const ticketTypeCategory = pgEnum('TicketTypeCategory', [
   'FREE',
@@ -325,6 +326,19 @@ export const taloConnection = pgTable('taloConnection', {
   connectedAt: timestamp({ withTimezone: true, mode: 'string' }),
   pendingSince: timestamp({ withTimezone: true, mode: 'string' }),
   pendingByUserId: uuid(),
+});
+
+export const paypalSettings = pgTable('paypalSettings', {
+  id: integer().default(1).primaryKey().notNull(),
+  clientId: text(),
+  clientSecret: text(),
+  sandbox: boolean().default(false).notNull(),
+  webhookId: text(),
+  usdRate: numeric({ precision: 12, scale: 2 }),
+  usdRateUpdatedAt: timestamp({ withTimezone: true, mode: 'string' }),
+  updatedAt: timestamp({ withTimezone: true, mode: 'string' })
+    .default(sql`CURRENT_TIMESTAMP`)
+    .notNull(),
 });
 
 export const paymentMethodSetting = pgTable('paymentMethodSetting', {

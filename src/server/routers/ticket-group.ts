@@ -37,6 +37,7 @@ import {
   releaseExpiredHolds,
 } from '@/server/services/ticketGroupHolds';
 import { listPaymentOptionsForGroup } from '@/server/payments/methods';
+import { readPayPalDetails } from '@/server/payments/providers/paypal';
 import { readTaloDetails } from '@/server/payments/providers/talo';
 import { refreshTaloRefunds } from '@/server/payments/talo/actions';
 
@@ -1311,6 +1312,11 @@ export const ticketGroupRouter = router({
           talo:
             purchase.paymentMethod === 'TALO'
               ? taloPurchaseSummary(paymentDetails)
+              : null,
+          /** Lo que se cobró en dólares con PayPal. */
+          paypalUsd:
+            purchase.paymentMethod === 'PAYPAL'
+              ? (readPayPalDetails(paymentDetails)?.usd ?? null)
               : null,
         }),
       );

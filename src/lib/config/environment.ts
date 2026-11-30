@@ -83,6 +83,7 @@ export function validateEnvironment(
   validateHttpUrl(environment, 'PLUTO_URL', issues);
   validateHttpUrl(environment, 'TALO_API_URL', issues);
   validateHttpUrl(environment, 'TALO_APP_URL', issues);
+  validateHttpUrl(environment, 'PAYPAL_API_URL', issues);
   // Talo es opcional, pero el partner necesita el id y el secreto juntos.
   if (
     Boolean(environment.TALO_PARTNER_ID?.trim()) !==

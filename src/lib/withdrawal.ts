@@ -38,6 +38,7 @@ export const WITHDRAWAL_PAYMENT_METHOD_LABELS = {
   TRANSFER: 'Transferencia',
   ON_SITE: 'En el lugar',
   TALO: 'Talo',
+  PAYPAL: 'PayPal',
 } as const;
 
 export function withdrawalPaymentMethodLabel(

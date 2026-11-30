@@ -27,12 +27,31 @@ const RETURNED_PAYMENT_STATUSES = [
   'null',
 ] as const;
 
+/** Lo que resolvió la vuelta de PayPal (ver /api/payments/paypal-return). */
+function payPalReturnStatus(
+  value: string | string[] | undefined,
+): ReturnedPaymentStatus {
+  switch (value) {
+    case 'paid':
+    case 'already_paid':
+      return 'approved';
+    case 'pending':
+      return 'pending';
+    case 'declined':
+      return 'rejected';
+    case 'expired':
+      return 'expired';
+    default:
+      return undefined;
+  }
+}
+
 export default async function TicketsPage({
   params,
   searchParams,
 }: PaymentPageProps) {
   const { slug } = await params;
-  const { collection_status: collectionStatus } = await searchParams;
+  const { collection_status: collectionStatus, paypal } = await searchParams;
 
   const data = await trpc.ticketGroup
     .getTicketsForDownloadPage(slug)
@@ -87,9 +106,12 @@ export default async function TicketsPage({
 
     const cookieStore = await cookies();
     const paymentUrl = cookieStore.get('pendingPaymentUrl')?.value;
-    const paymentStatus = RETURNED_PAYMENT_STATUSES.find(
-      (status) => status === collectionStatus,
-    ) as ReturnedPaymentStatus;
+    const isPayPal = pending?.paymentMethod === 'PAYPAL';
+    const paymentStatus = isPayPal
+      ? payPalReturnStatus(paypal)
+      : (RETURNED_PAYMENT_STATUSES.find(
+          (status) => status === collectionStatus,
+        ) as ReturnedPaymentStatus);
     return (
       <TicketsPendingClient
         ticketGroupId={slug}
@@ -97,9 +119,15 @@ export default async function TicketsPage({
         paymentStatus={paymentStatus}
         eventSlug={pending?.eventSlug}
         holdExpiresAt={pending?.holdExpiresAt}
-        // Esta pantalla reintenta Mercado Pago; Talo tiene la suya.
+        // Esta pantalla reintenta Mercado Pago y PayPal; Talo tiene la suya.
         canRetryPayment={
-          pending?.canRetryPayment && pending.paymentMethod === 'MERCADO_PAGO'
+          pending?.canRetryPayment &&
+          (pending.paymentMethod === 'MERCADO_PAGO' || isPayPal)
+        }
+        provider={
+          isPayPal
+            ? { method: 'PAYPAL', label: 'PayPal' }
+            : { method: 'MERCADO_PAGO', label: 'Mercado Pago' }
         }
         otherPaymentMethods={pending?.otherPaymentMethods}
         // La cuenta regresiva de la reserva descuenta desde la hora del servidor.
