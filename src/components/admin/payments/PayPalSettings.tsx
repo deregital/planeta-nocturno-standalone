@@ -120,8 +120,17 @@ function CredentialsForm({
       <div className='space-y-1'>
         <h3 className='font-semibold'>Cuenta de PayPal</h3>
         <p className='text-sm text-muted-foreground'>
-          En developer.paypal.com, entrá a Apps &amp; Credentials, creá una app
-          y copiá el Client ID y el Secret.
+          En{' '}
+          <a
+            href='https://developer.paypal.com/dashboard/applications'
+            target='_blank'
+            rel='noopener noreferrer'
+            className='font-medium text-accent underline'
+          >
+            developer.paypal.com
+          </a>
+          , entrá a Apps &amp; Credentials, creá una app y copiá el Client ID y
+          el Secret.
         </p>
       </div>
 
@@ -249,7 +258,6 @@ function RateForm({
         <Input
           id='paypal-usd-rate'
           inputMode='decimal'
-          placeholder='1200'
           value={value}
           aria-invalid={Boolean(shownError)}
           onChange={(event) => {
