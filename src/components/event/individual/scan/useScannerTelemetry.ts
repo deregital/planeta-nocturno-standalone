@@ -39,7 +39,13 @@ export function scanRequestErrorCode(error: unknown) {
  * escaneo con su latencia, uno de salud cada 30 s con la demora del hilo
  * principal y los errores de cámara. No manda datos personales del ticket.
  */
-export function useScannerTelemetry(getExtra?: () => Record<string, unknown>) {
+export function useScannerTelemetry(
+  getExtra?: () => Record<string, unknown>,
+  {
+    /** Agendar contactos manda su propio evento: no se mezcla con la puerta. */
+    scanEvent = 'ticket_scan_completed',
+  }: { scanEvent?: string } = {},
+) {
   const mountedAtRef = useRef(0);
   const scansRef = useRef(0);
   const windowScansRef = useRef(0);
@@ -129,7 +135,7 @@ export function useScannerTelemetry(getExtra?: () => Record<string, unknown>) {
     }) => {
       scansRef.current += 1;
       windowScansRef.current += 1;
-      posthog.capture('ticket_scan_completed', {
+      posthog.capture(scanEvent, {
         source: 'camera',
         outcome: scan.outcome,
         event_id: scan.eventId ?? null,
@@ -143,7 +149,7 @@ export function useScannerTelemetry(getExtra?: () => Record<string, unknown>) {
         ...sessionProperties(scansRef.current, mountedAtRef.current),
       });
     },
-    [],
+    [scanEvent],
   );
 
   const trackError = useCallback((error: unknown) => {

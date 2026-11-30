@@ -87,6 +87,7 @@ export const eventSchema = z.object({
     .transform((v) => (v === '' ? null : v)),
   ticketSlugVisibleInPdf: z.boolean(),
   hasSimpleInvitation: z.boolean(),
+  allowContactScan: z.boolean().default(false),
   descriptionTitleVisible: z.boolean(),
 });
 

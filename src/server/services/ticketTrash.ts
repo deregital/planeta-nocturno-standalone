@@ -11,6 +11,7 @@ import {
   emittedTicket,
   emittedTicketScan,
   eventXorganizer,
+  organizerContact,
   ticketGroup,
   ticketType as ticketTypeTable,
   ticketTypePerGroup,
@@ -68,7 +69,7 @@ export async function moveTicketToTrashInTx(
     });
   }
 
-  const [scans, [invitation]] = await Promise.all([
+  const [scans, [invitation], contacts] = await Promise.all([
     tx
       .select({
         id: emittedTicketScan.id,
@@ -90,9 +91,24 @@ export async function moveTicketToTrashInTx(
       .from(ticketXorganizer)
       .where(eq(ticketXorganizer.ticketId, ticketId))
       .limit(1),
+    tx
+      .select({
+        id: organizerContact.id,
+        eventId: organizerContact.eventId,
+        organizerId: organizerContact.organizerId,
+        scannedAt: organizerContact.scannedAt,
+        note: organizerContact.note,
+        noteUpdatedAt: organizerContact.noteUpdatedAt,
+        clientScanId: organizerContact.clientScanId,
+        createdAt: organizerContact.createdAt,
+        updatedAt: organizerContact.updatedAt,
+      })
+      .from(organizerContact)
+      .where(eq(organizerContact.emittedTicketId, ticketId)),
   ]);
 
-  // Los escaneos y el código de invitación se borran en cascada: quedan
+  // Los escaneos, los contactos agendados y el código de invitación se
+  // borran en cascada: quedan
   // guardados en la papelera para restaurarlos. El código usado queda
   // anulado (su link ya no sirve) y el organizador recibe uno nuevo sin
   // usar, así no pierde la invitación.
@@ -109,6 +125,7 @@ export async function moveTicketToTrashInTx(
   await tx.insert(deletedEmittedTicket).values({
     ...ticket,
     scans,
+    contacts,
     invitation: invitation
       ? ({
           ...invitation,
@@ -204,6 +221,7 @@ export async function restoreTicketFromTrash(db: Db, ticketId: string) {
     const userIds = [
       deleted.scannedByUserId,
       ...deleted.scans.map((scan) => scan.scannedByUserId),
+      ...(deleted.contacts ?? []).map((contact) => contact.organizerId),
     ].filter((id): id is string => !!id);
     const existingUsers = new Set(
       userIds.length === 0
@@ -248,6 +266,23 @@ export async function restoreTicketFromTrash(db: Db, ticketId: string) {
             emittedTicketId: deleted.id,
             scannedAt: scan.scannedAt,
             scannedByUserId: userOrNull(scan.scannedByUserId),
+          })),
+        )
+        .onConflictDoNothing();
+    }
+
+    // Los contactos vuelven con su nota; los de un organizador borrado
+    // mientras tanto, no (se habrían borrado con él).
+    const contacts = (deleted.contacts ?? []).filter((contact) =>
+      existingUsers.has(contact.organizerId),
+    );
+    if (contacts.length > 0) {
+      await tx
+        .insert(organizerContact)
+        .values(
+          contacts.map((contact) => ({
+            ...contact,
+            emittedTicketId: deleted.id,
           })),
         )
         .onConflictDoNothing();

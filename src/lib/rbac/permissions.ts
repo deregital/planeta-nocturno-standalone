@@ -280,6 +280,14 @@ export const TENANT_PERMISSION_DEFINITIONS = [
     capability: true,
   },
   {
+    key: 'organizer:contacts',
+    label: 'Agendar contactos',
+    description:
+      'En los eventos con la opción prendida, escanea el ticket de la gente que pasa por su stand y la guarda en "Contactos"',
+    parent: 'organizer:act',
+    capability: true,
+  },
+  {
     key: 'organizer:team',
     label: 'Jefe de organizadores',
     description:
@@ -657,6 +665,7 @@ export const ADMIN_ACCESS_PERMISSIONS: readonly TenantPermission[] =
 const ORGANIZER_SYSTEM_PERMISSIONS = [
   'organizer:act',
   'organizer:invitation_codes',
+  'organizer:contacts',
   'tickets:read',
   'tickets:resend',
   'tickets:download',

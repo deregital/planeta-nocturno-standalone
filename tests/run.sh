@@ -41,6 +41,7 @@ rapido() {
   step "importación de usuarios" npm run -s test:user-import
   step "cuenta regresiva de la reserva" npm run -s test:hold-countdown
   step "pesos a dólares para PayPal" npm run -s test:paypal-usd
+  step "agendar contactos (reglas)" npm run -s test:contact-scan
 }
 
 levantar_stack() {

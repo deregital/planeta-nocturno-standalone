@@ -387,6 +387,7 @@ export const event = pgTable(
     descriptionTitleVisible: boolean().default(true).notNull(),
     videoUrl: text(),
     sortOrder: integer(),
+    allowContactScan: boolean().default(false).notNull(),
     version: integer().default(0).notNull(),
   },
   (table) => [
@@ -1071,6 +1072,89 @@ export type DeletedTicketScanSnapshot = {
   scannedByUserId: string | null;
 };
 
+/** Contacto agendado con una entrada eliminada, guardado para restaurarla. */
+export type DeletedTicketContactSnapshot = {
+  id: string;
+  eventId: string;
+  organizerId: string;
+  scannedAt: string;
+  note: string | null;
+  noteUpdatedAt: string | null;
+  clientScanId: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/**
+ * Contacto que un organizador agendó escaneando la entrada en su stand
+ * (ferias y exposiciones). No es un ingreso: no toca `emittedTicket.scanned`
+ * ni `emittedTicketScan`.
+ */
+export const organizerContact = pgTable(
+  'organizerContact',
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    emittedTicketId: uuid().notNull(),
+    eventId: uuid().notNull(),
+    organizerId: uuid().notNull(),
+    scannedAt: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
+    note: text(),
+    noteUpdatedAt: timestamp({ withTimezone: true, mode: 'string' }),
+    clientScanId: uuid().notNull(),
+    createdAt: timestamp({ withTimezone: true, mode: 'string' })
+      .default(sql`CURRENT_TIMESTAMP`)
+      .notNull(),
+    updatedAt: timestamp({ withTimezone: true, mode: 'string' })
+      .default(sql`CURRENT_TIMESTAMP`)
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex('organizerContact_clientScanId_key').using(
+      'btree',
+      table.clientScanId.asc().nullsLast().op('uuid_ops'),
+    ),
+    uniqueIndex('organizerContact_organizerId_emittedTicketId_key').using(
+      'btree',
+      table.organizerId.asc().nullsLast().op('uuid_ops'),
+      table.emittedTicketId.asc().nullsLast().op('uuid_ops'),
+    ),
+    index('organizerContact_organizerId_scannedAt_idx').using(
+      'btree',
+      table.organizerId.asc().nullsLast().op('uuid_ops'),
+      table.scannedAt.desc().nullsFirst().op('timestamptz_ops'),
+    ),
+    index('organizerContact_emittedTicketId_idx').using(
+      'btree',
+      table.emittedTicketId.asc().nullsLast().op('uuid_ops'),
+    ),
+    index('organizerContact_eventId_idx').using(
+      'btree',
+      table.eventId.asc().nullsLast().op('uuid_ops'),
+    ),
+    foreignKey({
+      columns: [table.emittedTicketId],
+      foreignColumns: [emittedTicket.id],
+      name: 'organizerContact_emittedTicketId_fkey',
+    })
+      .onUpdate('cascade')
+      .onDelete('cascade'),
+    foreignKey({
+      columns: [table.eventId],
+      foreignColumns: [event.id],
+      name: 'organizerContact_eventId_fkey',
+    })
+      .onUpdate('cascade')
+      .onDelete('cascade'),
+    foreignKey({
+      columns: [table.organizerId],
+      foreignColumns: [user.id],
+      name: 'organizerContact_organizerId_fkey',
+    })
+      .onUpdate('cascade')
+      .onDelete('cascade'),
+  ],
+);
+
 /** Código de invitación de una entrada eliminada, guardado para restaurarla. */
 export type DeletedTicketInvitationSnapshot = {
   organizerId: string;
@@ -1115,6 +1199,10 @@ export const deletedEmittedTicket = pgTable(
       .default(sql`'[]'::jsonb`)
       .notNull(),
     invitation: jsonb().$type<DeletedTicketInvitationSnapshot | null>(),
+    contacts: jsonb()
+      .$type<DeletedTicketContactSnapshot[]>()
+      .default(sql`'[]'::jsonb`)
+      .notNull(),
     deletionReason: text().notNull(),
     deletedAt: timestamp({ withTimezone: true, mode: 'string' })
       .default(sql`CURRENT_TIMESTAMP`)

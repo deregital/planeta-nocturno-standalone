@@ -899,6 +899,35 @@ export function EventGeneralInformation({
                   </span>
                 </span>
               </label>
+
+              <label
+                htmlFor='allowContactScan'
+                className='flex items-start gap-2.5 cursor-pointer p-2 border-2 border-accent bg-accent-ultra-light rounded-md w-full'
+              >
+                <input
+                  id='allowContactScan'
+                  type='checkbox'
+                  name='allowContactScan'
+                  disabled={action === 'PREVIEW'}
+                  checked={event.allowContactScan}
+                  onChange={(e) => {
+                    if (action === 'PREVIEW') return;
+                    handleChange('allowContactScan', e.target.checked);
+                  }}
+                  className='mt-0.5 size-4 shrink-0 cursor-pointer accent-accent disabled:cursor-not-allowed'
+                />
+                <span className='flex flex-col gap-0.5'>
+                  <span className='text-sm text-accent-dark'>
+                    Permitir que los organizadores agenden contactos escaneando
+                    el ticket
+                  </span>
+                  <span className='text-xs text-accent-dark/70'>
+                    Para ferias y exposiciones: el organizador escanea el ticket
+                    en su stand y le queda la persona en &quot;Contactos&quot;.
+                    No registra el ingreso.
+                  </span>
+                </span>
+              </label>
             </AccordionContent>
           </AccordionItem>
         </Accordion>
