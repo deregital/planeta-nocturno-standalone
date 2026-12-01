@@ -45,6 +45,8 @@ model User {
   deletedTickets       DeletedEmittedTicket[] @relation("USER_X_DELETED_EMITTED_TICKET")
   refundedWithdrawals  WithdrawalRequest[]    @relation("USER_X_REFUNDED_WITHDRAWAL")
   organizerContacts    OrganizerContact[]     @relation("USER_X_ORGANIZER_CONTACT")
+  sharedContacts       OrganizerContact[]     @relation("USER_X_SHARED_ORGANIZER_CONTACT")
+  contactShares        ContactShare[]         @relation("USER_X_CONTACT_SHARE")
   authorizedEvents     Event[]                @relation("EVENT_X_USER")
   eventListOrders      UserEventListOrder[]   @relation("USER_X_EVENT_LIST_ORDER")
   eventsOrganized      EventXOrganizer[]      @relation("ORGANIZER_X_EVENT")
@@ -564,27 +566,46 @@ model EmittedTicketScan {
 /// (ferias y exposiciones). No es un ingreso: no toca `scanned` ni los
 /// escaneos de la puerta.
 model OrganizerContact {
-  id              String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  emittedTicketId String        @db.Uuid
-  emittedTicket   EmittedTicket @relation("EMITTED_TICKET_X_ORGANIZER_CONTACT", fields: [emittedTicketId], references: [id], onDelete: Cascade)
-  eventId         String        @db.Uuid
-  event           Event         @relation("EVENT_X_ORGANIZER_CONTACT", fields: [eventId], references: [id], onDelete: Cascade)
-  organizerId     String        @db.Uuid
-  organizer       User          @relation("USER_X_ORGANIZER_CONTACT", fields: [organizerId], references: [id], onDelete: Cascade)
+  id                  String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  emittedTicketId     String        @db.Uuid
+  emittedTicket       EmittedTicket @relation("EMITTED_TICKET_X_ORGANIZER_CONTACT", fields: [emittedTicketId], references: [id], onDelete: Cascade)
+  eventId             String        @db.Uuid
+  event               Event         @relation("EVENT_X_ORGANIZER_CONTACT", fields: [eventId], references: [id], onDelete: Cascade)
+  organizerId         String        @db.Uuid
+  organizer           User          @relation("USER_X_ORGANIZER_CONTACT", fields: [organizerId], references: [id], onDelete: Cascade)
   /// Hora del escaneo en el celular.
-  scannedAt       DateTime      @db.Timestamptz
-  note            String?
-  noteUpdatedAt   DateTime?     @db.Timestamptz
+  scannedAt           DateTime      @db.Timestamptz
+  note                String?
+  noteUpdatedAt       DateTime?     @db.Timestamptz
   /// Lo genera el celular: una subida repetida no duplica el contacto.
-  clientScanId    String        @unique(map: "organizerContact_clientScanId_key") @db.Uuid
-  createdAt       DateTime      @default(dbgenerated("CURRENT_TIMESTAMP")) @db.Timestamptz
-  updatedAt       DateTime      @default(dbgenerated("CURRENT_TIMESTAMP")) @db.Timestamptz
+  clientScanId        String        @unique(map: "organizerContact_clientScanId_key") @db.Uuid
+  createdAt           DateTime      @default(dbgenerated("CURRENT_TIMESTAMP")) @db.Timestamptz
+  updatedAt           DateTime      @default(dbgenerated("CURRENT_TIMESTAMP")) @db.Timestamptz
+  /// 'scan' (escaneó el ticket) o 'shared' (se lo compartió otro organizador).
+  source              String        @default("scan")
+  sharedByOrganizerId String?       @db.Uuid
+  sharedByOrganizer   User?         @relation("USER_X_SHARED_ORGANIZER_CONTACT", fields: [sharedByOrganizerId], references: [id], onDelete: SetNull)
 
   @@unique([organizerId, emittedTicketId], map: "organizerContact_organizerId_emittedTicketId_key")
   @@index([organizerId, scannedAt(sort: Desc)], map: "organizerContact_organizerId_scannedAt_idx")
   @@index([emittedTicketId], map: "organizerContact_emittedTicketId_idx")
   @@index([eventId], map: "organizerContact_eventId_idx")
   @@map("organizerContact")
+}
+
+/// QR para compartir contactos con otro organizador. Lleva un código al azar
+/// que vence, nunca el QR del ticket.
+model ContactShare {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  token       String   @unique(map: "contactShare_token_key")
+  organizerId String   @db.Uuid
+  organizer   User     @relation("USER_X_CONTACT_SHARE", fields: [organizerId], references: [id], onDelete: Cascade)
+  contactIds  String[] @db.Uuid
+  expiresAt   DateTime @db.Timestamptz
+  createdAt   DateTime @default(dbgenerated("CURRENT_TIMESTAMP")) @db.Timestamptz
+
+  @@index([organizerId], map: "contactShare_organizerId_idx")
+  @@map("contactShare")
 }
 
 model EventCategory {

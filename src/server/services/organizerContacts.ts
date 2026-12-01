@@ -1,21 +1,29 @@
 import 'server-only';
 
+import { createHash, randomBytes } from 'node:crypto';
+
 import { and, desc, eq, inArray, type SQL } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 
 import { type Db } from '@/drizzle';
 
 import {
+  contactShare,
   emittedTicket,
   event as eventTable,
   eventXorganizer,
   organizerContact,
+  user,
 } from '@/drizzle/schema';
 import {
+  CONTACT_SHARE_PREFIX,
+  CONTACT_SHARE_TTL_MS,
   contactScanTime,
   type ContactScanOutcome,
   isContactScanWindowOpen,
   mergeNote,
   normalizeNote,
+  parseContactShareCode,
 } from '@/lib/contacts/contact-scan';
 import { ageFromBirthDate } from '@/lib/date-only';
 import { isTicketId } from '@/lib/scan/protocol';
@@ -98,7 +106,10 @@ export type ContactScanInput = {
 export type ContactScanRecord = {
   clientScanId: string;
   outcome: ContactScanOutcome;
+  /** El contacto para la tarjeta; null si no hubo o si llegaron varios. */
   contactId: string | null;
+  /** QR para compartir: cuántos contactos y quién los compartió. */
+  shared?: { count: number; sharedBy: string | null } | null;
 };
 
 /**
@@ -118,6 +129,13 @@ export async function recordContactScan(
     outcome: ContactScanOutcome,
     contactId: string | null = null,
   ): ContactScanRecord => ({ clientScanId, outcome, contactId });
+
+  if (input.code.startsWith(CONTACT_SHARE_PREFIX)) {
+    const token = parseContactShareCode(input.code);
+    return token
+      ? importContactShare(db, input, token, now)
+      : result('invalid');
+  }
 
   const [replay] = await db
     .select({
@@ -208,6 +226,187 @@ export async function recordContactScan(
   return result('existing', existing.id);
 }
 
+/**
+ * Id de cada contacto que crea un escaneo de un QR compartido (uno por
+ * ticket). Sale del `clientScanId` del escaneo: si la subida se repite, son
+ * los mismos ids y el servidor reconoce lo que ya creó.
+ */
+function sharedRowScanId(clientScanId: string, ticketId: string) {
+  const hex = createHash('sha256')
+    .update(`pn-contact-share:${clientScanId}:${ticketId}`)
+    .digest('hex');
+  // Formato uuid (versión 5, variante RFC 4122) para la columna uuid.
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    `5${hex.slice(13, 16)}`,
+    `${((parseInt(hex.slice(16, 18), 16) & 0x3f) | 0x80).toString(16)}${hex.slice(18, 20)}`,
+    hex.slice(20, 32),
+  ].join('-');
+}
+
+/** Contactos propios que existen (con su ticket fuera de la papelera). */
+async function ownContacts(db: Db, organizerId: string, contactIds: string[]) {
+  if (contactIds.length === 0) return [];
+  return db
+    .select({
+      id: organizerContact.id,
+      emittedTicketId: organizerContact.emittedTicketId,
+      eventId: organizerContact.eventId,
+    })
+    .from(organizerContact)
+    .where(
+      and(
+        eq(organizerContact.organizerId, organizerId),
+        inArray(organizerContact.id, contactIds),
+      ),
+    );
+}
+
+/** Arma el QR para compartir contactos propios con otro organizador. */
+export async function createContactShare(
+  db: Db,
+  organizerId: string,
+  contactIds: string[],
+  now = Date.now(),
+) {
+  const contacts = await ownContacts(db, organizerId, [...new Set(contactIds)]);
+  if (contacts.length === 0) return null;
+  const token = randomBytes(18).toString('base64url');
+  const expiresAt = new Date(now + CONTACT_SHARE_TTL_MS).toISOString();
+  await db.insert(contactShare).values({
+    token,
+    organizerId,
+    contactIds: contacts.map((contact) => contact.id),
+    expiresAt,
+  });
+  return {
+    code: `${CONTACT_SHARE_PREFIX}${token}`,
+    expiresAt,
+    count: contacts.length,
+  };
+}
+
+/**
+ * Agenda los contactos de un QR para compartir. Sólo los de eventos que el
+ * que escanea también organiza, con la opción prendida. La nota no viaja: es
+ * de quien la escribió. Vale la hora del escaneo (uno hecho sin señal antes
+ * de que venza el QR sirve aunque suba después).
+ */
+async function importContactShare(
+  db: Db,
+  input: ContactScanInput,
+  token: string,
+  now: number,
+): Promise<ContactScanRecord> {
+  const { organizerId, clientScanId } = input;
+  const result = (
+    outcome: ContactScanOutcome,
+    contactId: string | null = null,
+    shared: ContactScanRecord['shared'] = null,
+  ): ContactScanRecord => ({ clientScanId, outcome, contactId, shared });
+
+  const [share] = await db
+    .select({
+      organizerId: contactShare.organizerId,
+      contactIds: contactShare.contactIds,
+      expiresAt: contactShare.expiresAt,
+      sharedBy: user.fullName,
+    })
+    .from(contactShare)
+    .leftJoin(user, eq(user.id, contactShare.organizerId))
+    .where(eq(contactShare.token, token))
+    .limit(1);
+  // De otra productora o inventado.
+  if (!share) return result('invalid');
+
+  const scannedAt = contactScanTime(input.at, now);
+  const sharedBy = share.sharedBy ?? null;
+  if (scannedAt >= Date.parse(share.expiresAt)) {
+    return result('expired', null, { count: 0, sharedBy });
+  }
+
+  const sources = await ownContacts(db, share.organizerId, share.contactIds);
+  if (sources.length === 0) return result('invalid');
+
+  const allowedEvents = new Set(
+    (
+      await db
+        .select({ id: eventTable.id })
+        .from(eventXorganizer)
+        .innerJoin(eventTable, eq(eventTable.id, eventXorganizer.eventId))
+        .where(
+          contactEventsWhere(
+            organizerId,
+            inArray(
+              eventTable.id,
+              sources.map((source) => source.eventId),
+            ),
+          ),
+        )
+    ).map((row) => row.id),
+  );
+  const allowed = sources.filter((source) => allowedEvents.has(source.eventId));
+  if (allowed.length === 0) {
+    return result('not-allowed', null, { count: sources.length, sharedBy });
+  }
+
+  const rowScanIds = allowed.map((source) =>
+    sharedRowScanId(clientScanId, source.emittedTicketId),
+  );
+  await db
+    .insert(organizerContact)
+    .values(
+      allowed.map((source, index) => ({
+        emittedTicketId: source.emittedTicketId,
+        eventId: source.eventId,
+        organizerId,
+        scannedAt: new Date(scannedAt).toISOString(),
+        clientScanId: rowScanIds[index]!,
+        source: 'shared',
+        // Escanear el QR propio no cuenta como compartido.
+        sharedByOrganizerId:
+          share.organizerId === organizerId ? null : share.organizerId,
+      })),
+    )
+    .onConflictDoNothing();
+
+  // Lo que creó este escaneo: ahora o en una subida anterior del mismo.
+  const created = await db
+    .select({ id: organizerContact.id })
+    .from(organizerContact)
+    .where(
+      and(
+        eq(organizerContact.organizerId, organizerId),
+        inArray(organizerContact.clientScanId, rowScanIds),
+      ),
+    );
+
+  if (created.length > 0) {
+    return result(
+      'created',
+      created.length === 1 && allowed.length === 1 ? created[0]!.id : null,
+      { count: created.length, sharedBy },
+    );
+  }
+
+  let existingId: string | null = null;
+  if (allowed.length === 1) {
+    const [existing] = await db
+      .select({ id: organizerContact.id })
+      .from(organizerContact)
+      .where(
+        and(
+          eq(organizerContact.organizerId, organizerId),
+          eq(organizerContact.emittedTicketId, allowed[0]!.emittedTicketId),
+        ),
+      )
+      .limit(1);
+    existingId = existing?.id ?? null;
+  }
+  return result('existing', existingId, { count: allowed.length, sharedBy });
+}
+
 /** Contactos del organizador, el más nuevo primero. Sin DNI ni fecha de nacimiento. */
 export async function listContacts(
   db: Db,
@@ -215,6 +414,7 @@ export async function listContacts(
   ids?: string[],
 ) {
   if (ids && ids.length === 0) return [];
+  const sharer = alias(user, 'sharer');
   const rows = await db
     .select({
       id: organizerContact.id,
@@ -228,6 +428,8 @@ export async function listContacts(
       scannedAt: organizerContact.scannedAt,
       note: organizerContact.note,
       noteUpdatedAt: organizerContact.noteUpdatedAt,
+      source: organizerContact.source,
+      sharedByName: sharer.fullName,
     })
     .from(organizerContact)
     .innerJoin(
@@ -235,6 +437,7 @@ export async function listContacts(
       eq(emittedTicket.id, organizerContact.emittedTicketId),
     )
     .innerJoin(eventTable, eq(eventTable.id, organizerContact.eventId))
+    .leftJoin(sharer, eq(sharer.id, organizerContact.sharedByOrganizerId))
     .where(
       and(
         eq(organizerContact.organizerId, organizerId),

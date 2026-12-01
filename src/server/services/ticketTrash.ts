@@ -102,6 +102,8 @@ export async function moveTicketToTrashInTx(
         clientScanId: organizerContact.clientScanId,
         createdAt: organizerContact.createdAt,
         updatedAt: organizerContact.updatedAt,
+        source: organizerContact.source,
+        sharedByOrganizerId: organizerContact.sharedByOrganizerId,
       })
       .from(organizerContact)
       .where(eq(organizerContact.emittedTicketId, ticketId)),
@@ -221,7 +223,10 @@ export async function restoreTicketFromTrash(db: Db, ticketId: string) {
     const userIds = [
       deleted.scannedByUserId,
       ...deleted.scans.map((scan) => scan.scannedByUserId),
-      ...(deleted.contacts ?? []).map((contact) => contact.organizerId),
+      ...(deleted.contacts ?? []).flatMap((contact) => [
+        contact.organizerId,
+        contact.sharedByOrganizerId ?? null,
+      ]),
     ].filter((id): id is string => !!id);
     const existingUsers = new Set(
       userIds.length === 0
@@ -283,6 +288,9 @@ export async function restoreTicketFromTrash(db: Db, ticketId: string) {
           contacts.map((contact) => ({
             ...contact,
             emittedTicketId: deleted.id,
+            sharedByOrganizerId: userOrNull(
+              contact.sharedByOrganizerId ?? null,
+            ),
           })),
         )
         .onConflictDoNothing();

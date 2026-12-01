@@ -1083,6 +1083,9 @@ export type DeletedTicketContactSnapshot = {
   clientScanId: string;
   createdAt: string;
   updatedAt: string;
+  /** Ausentes en los guardados antes de "compartir contacto". */
+  source?: string;
+  sharedByOrganizerId?: string | null;
 };
 
 /**
@@ -1107,6 +1110,9 @@ export const organizerContact = pgTable(
     updatedAt: timestamp({ withTimezone: true, mode: 'string' })
       .default(sql`CURRENT_TIMESTAMP`)
       .notNull(),
+    /** 'scan' (escaneó el ticket) o 'shared' (se lo compartió otro organizador). */
+    source: text().default('scan').notNull(),
+    sharedByOrganizerId: uuid(),
   },
   (table) => [
     uniqueIndex('organizerContact_clientScanId_key').using(
@@ -1149,6 +1155,48 @@ export const organizerContact = pgTable(
       columns: [table.organizerId],
       foreignColumns: [user.id],
       name: 'organizerContact_organizerId_fkey',
+    })
+      .onUpdate('cascade')
+      .onDelete('cascade'),
+    foreignKey({
+      columns: [table.sharedByOrganizerId],
+      foreignColumns: [user.id],
+      name: 'organizerContact_sharedByOrganizerId_fkey',
+    })
+      .onUpdate('cascade')
+      .onDelete('set null'),
+  ],
+);
+
+/**
+ * QR para compartir contactos con otro organizador. Lleva un código al azar
+ * que vence, nunca el QR del ticket (que sirve para entrar).
+ */
+export const contactShare = pgTable(
+  'contactShare',
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    token: text().notNull(),
+    organizerId: uuid().notNull(),
+    contactIds: uuid().array().notNull(),
+    expiresAt: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
+    createdAt: timestamp({ withTimezone: true, mode: 'string' })
+      .default(sql`CURRENT_TIMESTAMP`)
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex('contactShare_token_key').using(
+      'btree',
+      table.token.asc().nullsLast().op('text_ops'),
+    ),
+    index('contactShare_organizerId_idx').using(
+      'btree',
+      table.organizerId.asc().nullsLast().op('uuid_ops'),
+    ),
+    foreignKey({
+      columns: [table.organizerId],
+      foreignColumns: [user.id],
+      name: 'contactShare_organizerId_fkey',
     })
       .onUpdate('cascade')
       .onDelete('cascade'),

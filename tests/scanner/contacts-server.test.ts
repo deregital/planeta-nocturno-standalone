@@ -418,3 +418,180 @@ describe('papelera', () => {
     assert.equal(restored?.note, 'Volver a llamar');
   });
 });
+
+describe('compartir contacto', () => {
+  /** Contacto nuevo de orgA en la feria (con nota), para compartir. */
+  async function ownFeriaContact(index: number, note: string | null = null) {
+    const scanned = await caller(orgA).contacts.scan({
+      clientScanId: randomUUID(),
+      code: qr(tickets[feria]![index]!),
+      at: Date.now(),
+      note,
+    });
+    assert.equal(scanned.outcome, 'created');
+    return scanned.contact!;
+  }
+
+  async function sharedRows(organizerId: string, ticketId: string) {
+    const { rows } = await load.raw.query(
+      `SELECT source, "sharedByOrganizerId", note FROM "organizerContact"
+       WHERE "organizerId" = $1 AND "emittedTicketId" = $2`,
+      [organizerId, ticketId],
+    );
+    return rows;
+  }
+
+  it('otro organizador del evento lo agenda sin la nota y una sola vez', async () => {
+    const contact = await ownFeriaContact(4, 'Nota privada de A');
+    const share = await caller(orgA).contacts.createShare({
+      contactIds: [contact.id],
+    });
+    assert.ok(share.code.startsWith('pn-contact:'));
+    assert.ok(!share.code.includes(tickets[feria]![4]!));
+
+    const input = {
+      clientScanId: randomUUID(),
+      code: share.code,
+      at: Date.now(),
+    };
+    const received = await caller(orgB).contacts.scan(input);
+    assert.equal(received.outcome, 'created');
+    assert.equal(received.shared?.count, 1);
+    assert.ok(received.shared?.sharedBy);
+    assert.equal(received.contact?.fullName, contact.fullName);
+    assert.equal(received.contact?.note, null);
+    assert.equal(received.contact?.sharedByName, received.shared?.sharedBy);
+
+    // La misma subida repetida (respuesta perdida) no duplica.
+    const replay = await caller(orgB).contacts.scan(input);
+    assert.equal(replay.outcome, 'created');
+    assert.equal(replay.contact?.id, received.contact?.id);
+
+    // Otro escaneo del mismo QR: ya lo tenía.
+    const again = await caller(orgB).contacts.scan({
+      clientScanId: randomUUID(),
+      code: share.code,
+      at: Date.now(),
+    });
+    assert.equal(again.outcome, 'existing');
+
+    const rows = await sharedRows(orgB, tickets[feria]![4]!);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].source, 'shared');
+    assert.equal(rows[0].sharedByOrganizerId, orgA);
+    assert.equal(rows[0].note, null);
+    // La nota de A sigue siendo de A.
+    assert.equal(
+      (await sharedRows(orgA, tickets[feria]![4]!))[0].note,
+      'Nota privada de A',
+    );
+    assert.deepEqual(await doorState(tickets[feria]![4]!), {
+      scanned: false,
+      scans: 0,
+    });
+  });
+
+  it('sólo pasan los contactos de eventos que el otro también organiza', async () => {
+    const feriaContact = await ownFeriaContact(5);
+    const expoContact = (await caller(orgA).contacts.list()).find(
+      (contact) => contact.eventId === expo,
+    )!;
+
+    const onlyExpo = await caller(orgA).contacts.createShare({
+      contactIds: [expoContact.id],
+    });
+    const rejected = await caller(orgB).contacts.scan({
+      clientScanId: randomUUID(),
+      code: onlyExpo.code,
+      at: Date.now(),
+    });
+    assert.equal(rejected.outcome, 'not-allowed');
+
+    const mixed = await caller(orgA).contacts.createShare({
+      contactIds: [feriaContact.id, expoContact.id],
+    });
+    assert.equal(mixed.count, 2);
+    const partial = await caller(orgB).contacts.scan({
+      clientScanId: randomUUID(),
+      code: mixed.code,
+      at: Date.now(),
+    });
+    assert.equal(partial.outcome, 'created');
+    assert.equal(partial.shared?.count, 1);
+    const listB = await caller(orgB).contacts.list();
+    assert.ok(!listB.some((contact) => contact.eventId === expo));
+  });
+
+  it('vence a los 10 minutos y vale la hora del escaneo', async () => {
+    const contact = await ownFeriaContact(6);
+    const share = await caller(orgA).contacts.createShare({
+      contactIds: [contact.id],
+    });
+    // Escaneado sin señal antes de vencer: sube después y vale.
+    await load.raw.query(
+      `UPDATE "contactShare" SET "expiresAt" = now() - interval '1 minute' WHERE token = $1`,
+      [share.code.slice('pn-contact:'.length)],
+    );
+    const late = await caller(orgB).contacts.scan({
+      clientScanId: randomUUID(),
+      code: share.code,
+      at: Date.now(),
+    });
+    assert.equal(late.outcome, 'expired');
+
+    const [offline] = await caller(orgB).contacts.sync({
+      scans: [
+        {
+          clientScanId: randomUUID(),
+          code: share.code,
+          at: Date.now() - 5 * 60_000,
+          note: null,
+        },
+      ],
+    });
+    assert.equal(offline!.outcome, 'created');
+  });
+
+  it('no se comparten contactos ajenos ni sirve un código inventado', async () => {
+    const listA = await caller(orgA).contacts.list();
+    await expectTrpcError(
+      caller(orgB).contacts.createShare({ contactIds: [listA[0]!.id] }),
+      'NOT_FOUND',
+    );
+    const fake = await caller(orgB).contacts.scan({
+      clientScanId: randomUUID(),
+      code: 'pn-contact:AAAAAAAAAAAAAAAAAAAAAAAA',
+      at: Date.now(),
+    });
+    assert.equal(fake.outcome, 'invalid');
+    const malformed = await caller(orgB).contacts.scan({
+      clientScanId: randomUUID(),
+      code: 'pn-contact:x',
+      at: Date.now(),
+    });
+    assert.equal(malformed.outcome, 'invalid');
+  });
+
+  it('el compartido vuelve con su origen al restaurar el ticket', async () => {
+    const contact = await ownFeriaContact(7);
+    const share = await caller(orgA).contacts.createShare({
+      contactIds: [contact.id],
+    });
+    await caller(orgB).contacts.scan({
+      clientScanId: randomUUID(),
+      code: share.code,
+      at: Date.now(),
+    });
+    const ticketId = tickets[feria]![7]!;
+    await moveTicketToTrash(load.db, {
+      ticketId,
+      reason: 'prueba',
+      deletedByUserId: null,
+    });
+    await restoreTicketFromTrash(load.db, ticketId);
+    const rows = await sharedRows(orgB, ticketId);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].source, 'shared');
+    assert.equal(rows[0].sharedByOrganizerId, orgA);
+  });
+});
