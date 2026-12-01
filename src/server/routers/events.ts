@@ -1064,8 +1064,14 @@ export const eventsRouter = router({
                 .insert(ticketType)
                 .values(
                   ticketTypes.map((ticketType, index) => {
-                    // eslint-disable-next-line @typescript-eslint/no-unused-vars, no-unused-vars
-                    const { slug: _, organizers: __, ...rest } = ticketType;
+                    /* eslint-disable @typescript-eslint/no-unused-vars, no-unused-vars */
+                    const {
+                      slug: _,
+                      organizers: __,
+                      soldOut: ___,
+                      ...rest
+                    } = ticketType;
+                    /* eslint-enable @typescript-eslint/no-unused-vars, no-unused-vars */
 
                     const baseSlug = generateSlug(ticketType.name);
                     const ticketTypeSlug = nextAvailableSlugInFamily(
@@ -1488,6 +1494,9 @@ export const eventsRouter = router({
                     soldByType.find((row) => row.ticketTypeId === type.id)
                       ?.sold ?? 0,
                   );
+                  // Agotado: el cupo queda en lo vendido ahora mismo, no en lo
+                  // que se veía al abrir el formulario.
+                  if (type.soldOut) type.maxAvailable = sold;
                   if (type.maxAvailable < sold) {
                     throw new TRPCError({
                       code: 'BAD_REQUEST',
@@ -2243,7 +2252,7 @@ export const eventsRouter = router({
 
             for (const [index, type] of ticketTypes.entries()) {
               // eslint-disable-next-line no-unused-vars, @typescript-eslint/no-unused-vars
-              const { id, organizers, ...rest } = type;
+              const { id, organizers, soldOut, ...rest } = type;
               const ticketTypeSlug = uniqueSlugsById.get(type.id)!;
               const temporarySortOrder = -(temporarySortBase + index + 1);
               const existsInDb = ticketTypesDB.some((t) => t.id === type.id);
