@@ -118,5 +118,6 @@ export function pickTicketTypeFields(
     organizers: source.organizers,
     // Sin el slug, el server lo regenera a partir del nombre.
     ...(source.slug !== undefined && { slug: source.slug }),
+    ...(source.soldOut && { soldOut: true }),
   };
 }
