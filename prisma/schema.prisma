@@ -195,6 +195,8 @@ model Event {
   serviceFee              Float?
   emailNotification       String?
   ticketSlugVisibleInPdf  Boolean @default(false)
+  // Entrada en PDF personalizada (fondo + caja de datos). NULL = la de siempre.
+  ticketPdfTemplate       Json?
   hasSimpleInvitation     Boolean @default(false)
   descriptionTitleVisible Boolean @default(true)
   sortOrder               Int?

@@ -38,6 +38,7 @@ rapido() {
   step "resolución de plataforma" npm run -s test:instance-resolution
   step "variables de entorno" npm run -s test:environment
   step "videos de ayuda" npm run -s test:guide-videos
+  step "entrada en PDF personalizada" npm run -s test:ticket-pdf
   step "importación de usuarios" npm run -s test:user-import
 }
 

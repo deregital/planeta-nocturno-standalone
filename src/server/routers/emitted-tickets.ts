@@ -589,6 +589,7 @@ export const emittedTicketsRouter = router({
           slug: ticket.slug,
           ticketSlugVisibleInPdf:
             ticket.ticketGroup.event.ticketSlugVisibleInPdf,
+          pdfTemplate: ticket.ticketGroup.event.ticketPdfTemplate,
         },
         ctx.instance,
       );
@@ -1052,6 +1053,7 @@ export const emittedTicketsRouter = router({
           slug: ticket.slug,
           ticketSlugVisibleInPdf:
             ticket.ticketGroup.event.ticketSlugVisibleInPdf,
+          pdfTemplate: ticket.ticketGroup.event.ticketPdfTemplate,
         },
         ctx.instance,
       );

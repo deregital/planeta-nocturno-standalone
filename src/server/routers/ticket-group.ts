@@ -1105,6 +1105,7 @@ export const ticketGroupRouter = router({
                   name: true,
                   startingDate: true,
                   ticketSlugVisibleInPdf: true,
+                  ticketPdfTemplate: true,
                 },
                 with: { location: { columns: { address: true } } },
               },
@@ -1155,6 +1156,7 @@ export const ticketGroupRouter = router({
           slug: ticket.slug,
           ticketSlugVisibleInPdf:
             ticket.ticketGroup.event.ticketSlugVisibleInPdf,
+          pdfTemplate: ticket.ticketGroup.event.ticketPdfTemplate,
         },
         ctx.instance,
       );

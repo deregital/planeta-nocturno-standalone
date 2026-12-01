@@ -374,6 +374,7 @@ export const event = pgTable(
     videoUrl: text(),
     sortOrder: integer(),
     version: integer().default(0).notNull(),
+    ticketPdfTemplate: jsonb(),
   },
   (table) => [
     foreignKey({
