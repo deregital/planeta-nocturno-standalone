@@ -9,6 +9,7 @@ import {
   Pencil,
   ScanLine,
   Share2,
+  Trash2,
 } from 'lucide-react';
 import { useSession } from 'next-auth/react';
 import { type Route } from 'next';
@@ -117,6 +118,7 @@ const EXPORT_EXCLUDED = [SHARE_COLUMN_ID];
 function contactColumns(
   onEditNote: (contact: Contact) => void,
   onShare: (contact: Contact) => void,
+  onDelete: (contact: Contact) => void,
 ): StrictColumnDef<Contact>[] {
   return [
     {
@@ -280,17 +282,30 @@ function contactColumns(
       id: SHARE_COLUMN_ID,
       header: '',
       cell: ({ row }) => (
-        <Button
-          variant='ghost'
-          size='sm'
-          onClick={(event) => {
-            event.stopPropagation();
-            onShare(row.original);
-          }}
-        >
-          <Share2 />
-          Compartir
-        </Button>
+        <div className='flex items-center gap-1'>
+          <Button
+            variant='ghost'
+            size='sm'
+            onClick={(event) => {
+              event.stopPropagation();
+              onShare(row.original);
+            }}
+          >
+            <Share2 />
+            Compartir
+          </Button>
+          <Button
+            variant='destructiveGhost'
+            size='sm'
+            onClick={(event) => {
+              event.stopPropagation();
+              onDelete(row.original);
+            }}
+          >
+            <Trash2 />
+            Borrar
+          </Button>
+        </div>
       ),
       meta: { exportValue: null, exportHeader: null },
       enableSorting: false,
@@ -336,13 +351,38 @@ export function ContactsList() {
   }, [contacts, eventId, search]);
 
   const [sharing, setSharing] = useState<ShareRequest | null>(null);
+  const [deleting, setDeleting] = useState<Contact | null>(null);
   const columns = useMemo(
     () =>
-      contactColumns(setEditing, (contact) =>
-        setSharing({ contactIds: [contact.id], label: contact.fullName }),
+      contactColumns(
+        setEditing,
+        (contact) =>
+          setSharing({ contactIds: [contact.id], label: contact.fullName }),
+        setDeleting,
       ),
     [],
   );
+
+  async function deleteContact(contact: Contact) {
+    try {
+      await withTimeout((signal) =>
+        utils.client.contacts.delete.mutate({ id: contact.id }, { signal }),
+      );
+    } catch (error) {
+      toast.error(
+        isNetworkError(error)
+          ? 'Necesitás señal para borrar un contacto.'
+          : error instanceof Error
+            ? error.message
+            : 'No se pudo borrar',
+      );
+      throw error;
+    }
+    utils.contacts.list.setData(undefined, (prev) =>
+      prev?.filter((item) => item.id !== contact.id),
+    );
+    toast.success(`${contact.fullName} ya no está en tus contactos`);
+  }
   const tooManyToShare = filtered.length > MAX_SHARED_CONTACTS;
 
   async function saveNote(contact: Contact, note: string) {
@@ -501,12 +541,73 @@ export function ContactsList() {
 
       <ShareContactsDialog request={sharing} onClose={() => setSharing(null)} />
 
+      <DeleteContactDialog
+        contact={deleting}
+        onClose={() => setDeleting(null)}
+        onConfirm={deleteContact}
+      />
+
       <EditNoteDialog
         contact={editing}
         onClose={() => setEditing(null)}
         onSave={saveNote}
       />
     </div>
+  );
+}
+
+function DeleteContactDialog({
+  contact,
+  onClose,
+  onConfirm,
+}: {
+  contact: Contact | null;
+  onClose: () => void;
+  onConfirm: (contact: Contact) => Promise<void>;
+}) {
+  const [deleting, setDeleting] = useState(false);
+
+  return (
+    <Dialog open={!!contact} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className='sm:max-w-md'>
+        {contact && (
+          <div className='flex min-w-0 flex-col gap-4'>
+            <DialogHeader>
+              <DialogTitle className='break-words'>
+                ¿Borrar a {contact.fullName} de tus contactos?
+              </DialogTitle>
+              <DialogDescription>
+                Se borra también tu nota. El ticket no cambia: puede entrar
+                igual, y si lo volvés a escanear se agenda de nuevo.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter className='flex-wrap gap-2'>
+              <Button type='button' variant='ghost' onClick={onClose}>
+                Cancelar
+              </Button>
+              <Button
+                type='button'
+                variant='destructive'
+                loading={deleting}
+                onClick={async () => {
+                  setDeleting(true);
+                  try {
+                    await onConfirm(contact);
+                    onClose();
+                  } catch {
+                    // El aviso ya salió; queda abierto para reintentar.
+                  } finally {
+                    setDeleting(false);
+                  }
+                }}
+              >
+                Borrar
+              </Button>
+            </DialogFooter>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }
 

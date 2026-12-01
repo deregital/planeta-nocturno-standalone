@@ -595,3 +595,53 @@ describe('compartir contacto', () => {
     assert.equal(rows[0].sharedByOrganizerId, orgA);
   });
 });
+
+describe('borrar contacto', () => {
+  it('lo saca de la lista sin tocar el ticket ni a otros organizadores', async () => {
+    const ticketId = tickets[feria]![8]!;
+    const mine = await caller(orgA).contacts.scan({
+      clientScanId: randomUUID(),
+      code: qr(ticketId),
+      at: Date.now(),
+      note: 'Para borrar',
+    });
+    const theirs = await caller(orgB).contacts.scan({
+      clientScanId: randomUUID(),
+      code: qr(ticketId),
+      at: Date.now(),
+    });
+    assert.equal(mine.outcome, 'created');
+    assert.equal(theirs.outcome, 'created');
+
+    // Otro organizador no puede borrarlo.
+    await expectTrpcError(
+      caller(orgB).contacts.delete({ id: mine.contact!.id }),
+      'NOT_FOUND',
+    );
+
+    await caller(orgA).contacts.delete({ id: mine.contact!.id });
+    assert.equal((await contactRows(orgA, ticketId)).length, 0);
+    assert.equal((await contactRows(orgB, ticketId)).length, 1);
+    assert.deepEqual(await doorState(ticketId), { scanned: false, scans: 0 });
+    const { rows } = await load.raw.query(
+      `SELECT count(*)::int AS n FROM "emittedTicket" WHERE id = $1`,
+      [ticketId],
+    );
+    assert.equal(rows[0].n, 1);
+
+    // Borrarlo dos veces avisa que ya no está.
+    await expectTrpcError(
+      caller(orgA).contacts.delete({ id: mine.contact!.id }),
+      'NOT_FOUND',
+    );
+
+    // Si lo vuelve a escanear, se agenda de nuevo (sin la nota vieja).
+    const again = await caller(orgA).contacts.scan({
+      clientScanId: randomUUID(),
+      code: qr(ticketId),
+      at: Date.now(),
+    });
+    assert.equal(again.outcome, 'created');
+    assert.equal(again.contact?.note, null);
+  });
+});

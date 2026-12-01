@@ -10,6 +10,7 @@ import { logger } from '@/server/observability/logger';
 import {
   contactScanEvents,
   createContactShare,
+  deleteContact,
   hasContactsAccess,
   listContacts,
   recordContactScan,
@@ -173,6 +174,25 @@ export const contactsRouter = router({
           message: 'No encontramos ese contacto.',
         });
       }
+      return { ok: true };
+    }),
+
+  /** Saca el contacto de su lista. No toca el ticket ni los de otros organizadores. */
+  delete: contactsProcedure
+    .input(z.object({ id: z.uuid() }))
+    .mutation(async ({ ctx, input }) => {
+      const deleted = await deleteContact(
+        ctx.db,
+        ctx.session.user.id,
+        input.id,
+      );
+      if (!deleted) {
+        throw new TRPCError({
+          code: 'NOT_FOUND',
+          message: 'No encontramos ese contacto.',
+        });
+      }
+      logger.info('Contact deleted', { operation: 'contact_delete' });
       return { ok: true };
     }),
 });

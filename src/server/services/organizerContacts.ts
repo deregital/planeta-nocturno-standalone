@@ -481,3 +481,25 @@ export async function updateContactNote(
     .returning({ id: organizerContact.id });
   return updated.length > 0;
 }
+
+/**
+ * Saca un contacto de la lista del organizador. El ticket no se toca (ni el
+ * ingreso ni los contactos de otros organizadores); si lo vuelve a escanear,
+ * se agenda de nuevo. Devuelve false si no es suyo.
+ */
+export async function deleteContact(
+  db: Db,
+  organizerId: string,
+  contactId: string,
+) {
+  const deleted = await db
+    .delete(organizerContact)
+    .where(
+      and(
+        eq(organizerContact.id, contactId),
+        eq(organizerContact.organizerId, organizerId),
+      ),
+    )
+    .returning({ id: organizerContact.id });
+  return deleted.length > 0;
+}
