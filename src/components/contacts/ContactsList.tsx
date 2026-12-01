@@ -1,7 +1,14 @@
 'use client';
 
+import { type StrictColumnDef } from '@tanstack/react-table';
 import { format as formatPhoneNumber } from 'libphonenumber-js';
-import { Download, Pencil, ScanLine, Search } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Pencil,
+  ScanLine,
+} from 'lucide-react';
 import { useSession } from 'next-auth/react';
 import { type Route } from 'next';
 import Link from 'next/link';
@@ -15,8 +22,17 @@ import {
   useContactOutbox,
   withTimeout,
 } from '@/components/contacts/useContactOutbox';
+import { DataTable } from '@/components/common/DataTable';
 import { useNetwork } from '@/components/event/individual/scan/useNetwork';
 import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -27,7 +43,6 @@ import {
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { CONTACT_NOTE_MAX_LENGTH } from '@/lib/contacts/contact-scan';
-import { exportTableToXlsx } from '@/lib/utils-client';
 import { type RouterOutputs } from '@/server/routers/app';
 import { trpc } from '@/server/trpc/client';
 
@@ -61,6 +76,177 @@ function instagramHandle(instagram: string | null) {
   return handle || null;
 }
 
+/** Encabezado que ordena, igual que en las otras tablas del sistema. */
+function SortableHeader({
+  label,
+  column,
+}: {
+  label: string;
+  column: {
+    getIsSorted: () => false | 'asc' | 'desc';
+    toggleSorting: (desc?: boolean) => void;
+  };
+}) {
+  const sorted = column.getIsSorted();
+  return (
+    <Button
+      variant='ghost'
+      onClick={() => column.toggleSorting(sorted === 'asc')}
+      className='flex items-center gap-2 font-bold'
+    >
+      {label}
+      {sorted === 'asc' && <ArrowUp className='h-4 w-4' />}
+      {sorted === 'desc' && <ArrowDown className='h-4 w-4' />}
+      {!sorted && <ArrowUpDown className='h-4 w-4' />}
+    </Button>
+  );
+}
+
+function contactColumns(
+  onEditNote: (contact: Contact) => void,
+): StrictColumnDef<Contact>[] {
+  return [
+    {
+      accessorKey: 'fullName',
+      header: ({ column }) => <SortableHeader label='Nombre' column={column} />,
+      cell: ({ row }) => (
+        <p className='p-2 text-sm font-medium'>{row.original.fullName}</p>
+      ),
+      meta: {
+        exportValue: (row) => row.original.fullName,
+        exportHeader: 'Nombre',
+      },
+    },
+    {
+      accessorKey: 'age',
+      header: ({ column }) => <SortableHeader label='Edad' column={column} />,
+      cell: ({ row }) => (
+        <p className='p-2 text-sm'>{row.original.age ?? '-'}</p>
+      ),
+      meta: {
+        exportValue: (row) =>
+          row.original.age === null ? '' : String(row.original.age),
+        exportHeader: 'Edad',
+      },
+    },
+    {
+      accessorKey: 'phoneNumber',
+      header: 'Teléfono',
+      cell: ({ row }) => {
+        const url = whatsappUrl(row.original.phoneNumber);
+        if (!url) return <p className='p-2 text-sm'>-</p>;
+        return (
+          <a
+            href={url}
+            target='_blank'
+            rel='noopener noreferrer'
+            className='p-2 text-sm text-blue-500 underline hover:text-blue-500/75'
+          >
+            {displayPhone(row.original.phoneNumber)}
+          </a>
+        );
+      },
+      meta: {
+        exportValue: (row) => displayPhone(row.original.phoneNumber),
+        exportHeader: 'Teléfono',
+      },
+      enableSorting: false,
+    },
+    {
+      accessorKey: 'mail',
+      header: ({ column }) => <SortableHeader label='Mail' column={column} />,
+      cell: ({ row }) => (
+        <a
+          href={`mailto:${row.original.mail}`}
+          className='p-2 text-sm text-blue-500 underline hover:text-blue-500/75'
+        >
+          {row.original.mail}
+        </a>
+      ),
+      meta: {
+        exportValue: (row) => row.original.mail,
+        exportHeader: 'Mail',
+      },
+    },
+    {
+      accessorKey: 'instagram',
+      header: 'Instagram',
+      cell: ({ row }) => {
+        const handle = instagramHandle(row.original.instagram);
+        if (!handle) return <p className='p-2 text-sm'>-</p>;
+        return (
+          <a
+            href={`https://instagram.com/${encodeURIComponent(handle)}`}
+            target='_blank'
+            rel='noopener noreferrer'
+            className='p-2 text-sm text-blue-500 underline hover:text-blue-500/75'
+          >
+            @{handle}
+          </a>
+        );
+      },
+      meta: {
+        exportValue: (row) => instagramHandle(row.original.instagram) ?? '',
+        exportHeader: 'Instagram',
+      },
+      enableSorting: false,
+    },
+    {
+      accessorKey: 'eventName',
+      header: ({ column }) => <SortableHeader label='Evento' column={column} />,
+      cell: ({ row }) => (
+        <p className='p-2 text-sm'>{row.original.eventName}</p>
+      ),
+      meta: {
+        exportValue: (row) => row.original.eventName,
+        exportHeader: 'Evento',
+      },
+    },
+    {
+      accessorKey: 'scannedAt',
+      header: ({ column }) => (
+        <SortableHeader label='Escaneado' column={column} />
+      ),
+      cell: ({ row }) => (
+        <p className='p-2 text-sm'>{formatScanTime(row.original.scannedAt)}</p>
+      ),
+      meta: {
+        exportValue: (row) => formatScanTime(row.original.scannedAt),
+        exportHeader: 'Escaneado',
+      },
+      sortingFn: (a, b) =>
+        Date.parse(a.original.scannedAt) - Date.parse(b.original.scannedAt),
+    },
+    {
+      accessorKey: 'note',
+      header: 'Nota',
+      cell: ({ row }) => (
+        <div className='flex min-w-48 items-start gap-1 p-2'>
+          <p className='min-w-0 flex-1 text-sm whitespace-pre-line break-words'>
+            {row.original.note ?? '-'}
+          </p>
+          <Button
+            variant='ghost'
+            size='icon'
+            aria-label={`Editar la nota de ${row.original.fullName}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              onEditNote(row.original);
+            }}
+          >
+            <Pencil />
+          </Button>
+        </div>
+      ),
+      meta: {
+        exportValue: (row) => row.original.note ?? '',
+        exportHeader: 'Nota',
+      },
+      enableSorting: false,
+    },
+  ];
+}
+
 /**
  * "Mis contactos": los que agendó este organizador escaneando tickets, el más
  * nuevo primero, incluidos los de eventos que ya terminaron.
@@ -79,6 +265,7 @@ export function ContactsList() {
 
   const [eventId, setEventId] = useState(ALL_EVENTS);
   const [search, setSearch] = useState('');
+  const [editing, setEditing] = useState<Contact | null>(null);
   const contacts = useMemo(() => listQuery.data ?? [], [listQuery.data]);
 
   const events = useMemo(() => {
@@ -97,31 +284,7 @@ export function ContactsList() {
     );
   }, [contacts, eventId, search]);
 
-  function exportContacts() {
-    exportTableToXlsx(
-      [
-        'Nombre',
-        'Mail',
-        'Teléfono',
-        'Instagram',
-        'Edad',
-        'Evento',
-        'Escaneado',
-        'Nota',
-      ],
-      filtered.map((contact) => [
-        contact.fullName,
-        contact.mail,
-        displayPhone(contact.phoneNumber),
-        instagramHandle(contact.instagram) ?? '',
-        contact.age ?? '',
-        contact.eventName,
-        formatScanTime(contact.scannedAt),
-        contact.note ?? '',
-      ]),
-      'contactos',
-    );
-  }
+  const columns = useMemo(() => contactColumns(setEditing), []);
 
   async function saveNote(contact: Contact, note: string) {
     const normalized = note.trim() === '' ? null : note.trim();
@@ -153,58 +316,75 @@ export function ContactsList() {
     }
   }
 
+  const filtering = search !== '' || eventId !== ALL_EVENTS;
+
   return (
-    <div className='flex w-full min-w-0 flex-col gap-4 p-4'>
-      <div className='flex flex-wrap items-center justify-between gap-3'>
+    <div className='flex w-full min-w-0 flex-col gap-4 py-4'>
+      <div className='flex flex-col gap-3 px-4 sm:flex-row sm:items-center sm:justify-between'>
         <h1 className='text-3xl font-bold text-accent'>Mis contactos</h1>
-        <Button asChild variant='accent'>
+        {/* Función principal: en el celular ocupa todo el ancho y es alto
+            para tocarlo con una mano en el stand. */}
+        <Button
+          asChild
+          variant='accent'
+          className='h-16 w-full gap-3 text-xl font-bold sm:h-10 sm:w-auto sm:gap-2 sm:text-base'
+        >
           <Link href={'/organization/contacts/scan' as Route}>
-            <ScanLine />
-            Escanear
+            <ScanLine className='size-7 sm:size-5' />
+            Escanear contacto
           </Link>
         </Button>
       </div>
 
-      <ContactsStatusBar outbox={outbox} online={online} />
+      <div className='px-4'>
+        <ContactsStatusBar outbox={outbox} online={online} />
+      </div>
 
-      <div className='grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]'>
-        <div className='relative min-w-0'>
-          <Search className='pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-accent/60' />
+      <div className='flex flex-col gap-4 px-4 md:flex-row md:items-end'>
+        <div className='w-full md:w-80'>
+          <p className='text-sm text-accent'>Filtrar por nombre</p>
           <Input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder='Buscar por nombre'
-            aria-label='Buscar por nombre'
-            className='pl-9'
+            placeholder='Nombre...'
+            aria-label='Filtrar por nombre'
           />
         </div>
-        <Select value={eventId} onValueChange={setEventId}>
-          <SelectTrigger className='w-full min-w-0' aria-label='Evento'>
-            <SelectValue placeholder='Todos los eventos' />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL_EVENTS}>Todos los eventos</SelectItem>
-            {events.map((event) => (
-              <SelectItem key={event.id} value={event.id}>
-                {event.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Button
-          variant='outline'
-          onClick={exportContacts}
-          disabled={filtered.length === 0}
-        >
-          <Download />
-          Exportar
-        </Button>
+        <div className='w-full min-w-0 md:w-72'>
+          <p className='text-sm text-accent'>Filtrar por evento</p>
+          <Select value={eventId} onValueChange={setEventId}>
+            <SelectTrigger className='w-full min-w-0' aria-label='Evento'>
+              <SelectValue placeholder='Todos los eventos' />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_EVENTS}>Todos los eventos</SelectItem>
+              {events.map((event) => (
+                <SelectItem key={event.id} value={event.id}>
+                  {event.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <p className='text-sm text-accent md:pb-2'>
+          {filtered.length} de {contacts.length} resultados
+        </p>
+        {filtering && (
+          <Button
+            variant='ghost'
+            onClick={() => {
+              setSearch('');
+              setEventId(ALL_EVENTS);
+            }}
+            className='self-start px-3 py-2 text-sm text-gray-500 hover:text-gray-700 md:self-end'
+          >
+            Limpiar
+          </Button>
+        )}
       </div>
 
-      {listQuery.isLoading ? (
-        <p className='text-accent-dark'>Cargando contactos…</p>
-      ) : listQuery.isError ? (
-        <div className='flex flex-col items-start gap-2'>
+      {listQuery.isError ? (
+        <div className='flex flex-col items-start gap-2 px-4'>
           <p className='text-accent-dark'>
             {isNetworkError(listQuery.error)
               ? 'Sin señal: no se pudo traer la lista.'
@@ -214,158 +394,106 @@ export function ContactsList() {
             Reintentar
           </Button>
         </div>
-      ) : contacts.length === 0 ? (
-        <p className='text-accent-dark'>
-          Todavía no agendaste a nadie. Tocá &quot;Escanear&quot; y escaneá el
-          QR del ticket de la gente que pasa por tu stand.
-        </p>
       ) : (
-        <>
-          <p className='text-sm text-accent-dark/70'>
-            {filtered.length === contacts.length
-              ? `${contacts.length} ${contacts.length === 1 ? 'contacto' : 'contactos'}`
-              : `${filtered.length} de ${contacts.length} contactos`}
-          </p>
-          <ul className='flex flex-col gap-3'>
-            {filtered.map((contact) => (
-              <ContactItem
-                key={contact.id}
-                contact={contact}
-                onSaveNote={saveNote}
-              />
-            ))}
-          </ul>
-        </>
+        <DataTable
+          columns={columns}
+          data={filtered}
+          isLoading={listQuery.isLoading}
+          initialSortingColumn={{ id: 'scannedAt', desc: true }}
+          exportFileName='Mis contactos'
+          exportPermission='organizer:contacts'
+          noResultsPlaceholder={
+            contacts.length === 0
+              ? 'Todavía no agendaste a nadie. Tocá "Escanear contacto" y escaneá el QR del ticket de la gente que pasa por tu stand.'
+              : 'No hay contactos con esos filtros'
+          }
+        />
       )}
+
+      <EditNoteDialog
+        contact={editing}
+        onClose={() => setEditing(null)}
+        onSave={saveNote}
+      />
     </div>
   );
 }
 
-function ContactItem({
+function EditNoteDialog({
   contact,
-  onSaveNote,
+  onClose,
+  onSave,
+}: {
+  contact: Contact | null;
+  onClose: () => void;
+  onSave: (contact: Contact, note: string) => Promise<void>;
+}) {
+  return (
+    <Dialog open={!!contact} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className='sm:max-w-md'>
+        {contact && (
+          <EditNoteForm
+            key={contact.id}
+            contact={contact}
+            onClose={onClose}
+            onSave={onSave}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function EditNoteForm({
+  contact,
+  onClose,
+  onSave,
 }: {
   contact: Contact;
-  onSaveNote: (contact: Contact, note: string) => Promise<void>;
+  onClose: () => void;
+  onSave: (contact: Contact, note: string) => Promise<void>;
 }) {
-  const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(contact.note ?? '');
   const [saving, setSaving] = useState(false);
-  const whatsapp = whatsappUrl(contact.phoneNumber);
-  const instagram = instagramHandle(contact.instagram);
-
-  async function save() {
-    setSaving(true);
-    try {
-      await onSaveNote(contact, draft);
-      setEditing(false);
-    } catch {
-      // El aviso ya salió; queda abierto para reintentar.
-    } finally {
-      setSaving(false);
-    }
-  }
 
   return (
-    <li className='flex min-w-0 flex-col gap-2 rounded-xl border-2 border-stroke bg-white p-3 text-sm text-accent-dark'>
-      <div className='flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1'>
-        <p className='min-w-0 text-base font-bold break-words'>
-          {contact.fullName}
-          {contact.age !== null && (
-            <span className='font-normal text-accent-dark/70'>
-              {' '}
-              · {contact.age} años
-            </span>
-          )}
-        </p>
-        <span className='text-xs text-accent-dark/70'>
-          {formatScanTime(contact.scannedAt)}
-        </span>
-      </div>
-      <p className='min-w-0 break-words text-accent-dark/80'>
-        {contact.eventName}
-      </p>
-      <div className='flex flex-wrap gap-x-4 gap-y-1'>
-        <a
-          href={`mailto:${contact.mail}`}
-          className='min-w-0 break-all text-blue-600 underline'
-        >
-          {contact.mail}
-        </a>
-        {whatsapp && (
-          <a
-            href={whatsapp}
-            target='_blank'
-            rel='noopener noreferrer'
-            className='text-blue-600 underline'
-          >
-            {displayPhone(contact.phoneNumber)}
-          </a>
-        )}
-        {instagram && (
-          <a
-            href={`https://instagram.com/${encodeURIComponent(instagram)}`}
-            target='_blank'
-            rel='noopener noreferrer'
-            className='min-w-0 break-all text-blue-600 underline'
-          >
-            @{instagram}
-          </a>
-        )}
-      </div>
-      {editing ? (
-        <form
-          className='flex flex-col gap-2'
-          onSubmit={(event) => {
-            event.preventDefault();
-            void save();
-          }}
-        >
-          <Textarea
-            value={draft}
-            maxLength={CONTACT_NOTE_MAX_LENGTH}
-            onChange={(event) => setDraft(event.target.value)}
-            aria-label={`Nota de ${contact.fullName}`}
-            className='min-h-16'
-            autoFocus
-          />
-          <div className='flex flex-wrap gap-2'>
-            <Button type='submit' variant='accent' loading={saving}>
-              Guardar
-            </Button>
-            <Button
-              type='button'
-              variant='ghost'
-              onClick={() => {
-                setDraft(contact.note ?? '');
-                setEditing(false);
-              }}
-            >
-              Cancelar
-            </Button>
-          </div>
-        </form>
-      ) : (
-        <div className='flex flex-wrap items-start gap-2'>
-          {contact.note && (
-            <p className='min-w-0 flex-1 rounded-md bg-accent-ultra-light p-2 break-words whitespace-pre-line'>
-              {contact.note}
-            </p>
-          )}
-          <Button
-            type='button'
-            variant='ghost'
-            size='sm'
-            onClick={() => {
-              setDraft(contact.note ?? '');
-              setEditing(true);
-            }}
-          >
-            <Pencil />
-            {contact.note ? 'Editar nota' : 'Agregar nota'}
-          </Button>
-        </div>
-      )}
-    </li>
+    <form
+      className='flex min-w-0 flex-col gap-4'
+      onSubmit={async (event) => {
+        event.preventDefault();
+        setSaving(true);
+        try {
+          await onSave(contact, draft);
+          onClose();
+        } catch {
+          // El aviso ya salió; queda abierto para reintentar.
+        } finally {
+          setSaving(false);
+        }
+      }}
+    >
+      <DialogHeader>
+        <DialogTitle className='break-words'>
+          Nota de {contact.fullName}
+        </DialogTitle>
+        <DialogDescription>{contact.eventName}</DialogDescription>
+      </DialogHeader>
+      <Textarea
+        value={draft}
+        maxLength={CONTACT_NOTE_MAX_LENGTH}
+        onChange={(event) => setDraft(event.target.value)}
+        aria-label={`Nota de ${contact.fullName}`}
+        placeholder='Ej.: le interesa el stand de bebidas'
+        autoFocus
+      />
+      <DialogFooter className='flex-wrap gap-2'>
+        <Button type='button' variant='ghost' onClick={onClose}>
+          Cancelar
+        </Button>
+        <Button type='submit' variant='accent' loading={saving}>
+          Guardar
+        </Button>
+      </DialogFooter>
+    </form>
   );
 }
