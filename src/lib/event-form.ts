@@ -91,6 +91,7 @@ export function pickEventFormFields(
     emailNotification: source.emailNotification,
     ticketSlugVisibleInPdf: source.ticketSlugVisibleInPdf,
     hasSimpleInvitation: source.hasSimpleInvitation,
+    allowContactScan: source.allowContactScan,
     descriptionTitleVisible: source.descriptionTitleVisible,
   };
 }

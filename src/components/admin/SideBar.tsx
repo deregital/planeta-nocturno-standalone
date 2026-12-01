@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  BookUser,
   Calendar,
   CalendarCheck,
   Database,
@@ -20,6 +21,7 @@ import { getVisibleRoutes } from '@/lib/rbac/navigation';
 
 const routeIcons: Record<string, React.ReactNode> = {
   '/organization': <CalendarCheck />,
+  '/organization/contacts': <BookUser />,
   '/admin/event': <Calendar />,
   '/admin/database': <Database />,
   '/admin/arrepentimientos': <Undo2 />,
@@ -32,15 +34,15 @@ const routeIcons: Record<string, React.ReactNode> = {
 
 /** Rutas del menú visibles para el usuario actual según sus permisos. */
 export function useNavRoutes() {
-  const { permissions } = usePermissions();
+  const { permissions, navFlags } = usePermissions();
 
   return useMemo(
     () =>
-      getVisibleRoutes([...permissions]).map((route) => ({
+      getVisibleRoutes([...permissions], navFlags).map((route) => ({
         ...route,
         icon: routeIcons[route.href],
       })),
-    [permissions],
+    [permissions, navFlags],
   );
 }
 

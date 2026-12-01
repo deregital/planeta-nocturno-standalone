@@ -1041,6 +1041,7 @@ export const eventsRouter = router({
         emailNotification: event.emailNotification,
         ticketSlugVisibleInPdf: event.ticketSlugVisibleInPdf,
         hasSimpleInvitation: event.hasSimpleInvitation,
+        allowContactScan: event.allowContactScan,
         descriptionTitleVisible: event.descriptionTitleVisible,
       };
 
@@ -1366,6 +1367,7 @@ export const eventsRouter = router({
         emailNotification: event.emailNotification,
         ticketSlugVisibleInPdf: event.ticketSlugVisibleInPdf,
         hasSimpleInvitation: event.hasSimpleInvitation,
+        allowContactScan: event.allowContactScan,
         descriptionTitleVisible: event.descriptionTitleVisible,
       };
 

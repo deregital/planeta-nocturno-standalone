@@ -132,6 +132,7 @@ const initialState: EventState = {
     emailNotification: null,
     ticketSlugVisibleInPdf: false,
     hasSimpleInvitation: false,
+    allowContactScan: false,
     descriptionTitleVisible: true,
   },
   ticketTypes: [],

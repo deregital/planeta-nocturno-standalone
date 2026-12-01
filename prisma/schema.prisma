@@ -44,6 +44,7 @@ model User {
   emittedTicketScans   EmittedTicketScan[]    @relation("USER_X_EMITTED_TICKET_SCAN")
   deletedTickets       DeletedEmittedTicket[] @relation("USER_X_DELETED_EMITTED_TICKET")
   refundedWithdrawals  WithdrawalRequest[]    @relation("USER_X_REFUNDED_WITHDRAWAL")
+  organizerContacts    OrganizerContact[]     @relation("USER_X_ORGANIZER_CONTACT")
   authorizedEvents     Event[]                @relation("EVENT_X_USER")
   eventListOrders      UserEventListOrder[]   @relation("USER_X_EVENT_LIST_ORDER")
   eventsOrganized      EventXOrganizer[]      @relation("ORGANIZER_X_EVENT")
@@ -197,6 +198,8 @@ model Event {
   ticketSlugVisibleInPdf  Boolean @default(false)
   hasSimpleInvitation     Boolean @default(false)
   descriptionTitleVisible Boolean @default(true)
+  // Los organizadores del evento pueden agendar contactos escaneando la entrada.
+  allowContactScan        Boolean @default(false)
   sortOrder               Int?
   // Se incrementa en cada edición: una pestaña vieja no pisa cambios más nuevos.
   version                 Int     @default(0)
@@ -215,6 +218,8 @@ model Event {
 
   scannerConfig EventScannerConfig? @relation("EVENT_X_SCANNER_CONFIG")
   scanReceipts  ScanReceipt[]       @relation("EVENT_X_SCAN_RECEIPT")
+
+  organizerContacts OrganizerContact[] @relation("EVENT_X_ORGANIZER_CONTACT")
 
   createdAt DateTime @default(dbgenerated("CURRENT_TIMESTAMP")) @db.Timestamptz
 
@@ -431,6 +436,8 @@ model EmittedTicket {
 
   scans EmittedTicketScan[] @relation("EMITTED_TICKET_X_SCAN")
 
+  organizerContacts OrganizerContact[] @relation("EMITTED_TICKET_X_ORGANIZER_CONTACT")
+
   ticketTypeId String     @db.Uuid
   type         TicketType @relation("TICKET_TYPE_X_EMITTED_TICKET", fields: [ticketTypeId], references: [id])
 
@@ -487,6 +494,8 @@ model DeletedEmittedTicket {
   /// Escaneos y código de invitación de la entrada, para restaurarlos.
   scans      Json  @default("[]")
   invitation Json?
+  /// Contactos agendados con esta entrada, para restaurarlos.
+  contacts   Json  @default("[]")
 
   deletionReason  String
   deletedAt       DateTime @default(dbgenerated("CURRENT_TIMESTAMP")) @db.Timestamptz
@@ -549,6 +558,33 @@ model EmittedTicketScan {
 
   @@index([emittedTicketId])
   @@map("emittedTicketScan")
+}
+
+/// Contacto que un organizador agendó escaneando la entrada en su stand
+/// (ferias y exposiciones). No es un ingreso: no toca `scanned` ni los
+/// escaneos de la puerta.
+model OrganizerContact {
+  id              String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  emittedTicketId String        @db.Uuid
+  emittedTicket   EmittedTicket @relation("EMITTED_TICKET_X_ORGANIZER_CONTACT", fields: [emittedTicketId], references: [id], onDelete: Cascade)
+  eventId         String        @db.Uuid
+  event           Event         @relation("EVENT_X_ORGANIZER_CONTACT", fields: [eventId], references: [id], onDelete: Cascade)
+  organizerId     String        @db.Uuid
+  organizer       User          @relation("USER_X_ORGANIZER_CONTACT", fields: [organizerId], references: [id], onDelete: Cascade)
+  /// Hora del escaneo en el celular.
+  scannedAt       DateTime      @db.Timestamptz
+  note            String?
+  noteUpdatedAt   DateTime?     @db.Timestamptz
+  /// Lo genera el celular: una subida repetida no duplica el contacto.
+  clientScanId    String        @unique(map: "organizerContact_clientScanId_key") @db.Uuid
+  createdAt       DateTime      @default(dbgenerated("CURRENT_TIMESTAMP")) @db.Timestamptz
+  updatedAt       DateTime      @default(dbgenerated("CURRENT_TIMESTAMP")) @db.Timestamptz
+
+  @@unique([organizerId, emittedTicketId], map: "organizerContact_organizerId_emittedTicketId_key")
+  @@index([organizerId, scannedAt(sort: Desc)], map: "organizerContact_organizerId_scannedAt_idx")
+  @@index([emittedTicketId], map: "organizerContact_emittedTicketId_idx")
+  @@index([eventId], map: "organizerContact_eventId_idx")
+  @@map("organizerContact")
 }
 
 model EventCategory {

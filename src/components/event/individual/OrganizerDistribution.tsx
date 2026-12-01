@@ -121,6 +121,7 @@ function OrganizerDistributionSaveButton({
         emailNotification: event.emailNotification,
         ticketSlugVisibleInPdf: event.ticketSlugVisibleInPdf,
         hasSimpleInvitation: event.hasSimpleInvitation,
+        allowContactScan: event.allowContactScan,
         descriptionTitleVisible: event.descriptionTitleVisible,
         inviteCondition: event.inviteCondition as InviteCondition,
         authorizedUsers: event.eventXUsers.map((e) => ({

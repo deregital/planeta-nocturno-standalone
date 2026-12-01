@@ -196,4 +196,13 @@ test('una compra por el link de un organizador le queda atribuida', async ({
     comprador.dni,
     comprador.fullName,
   );
+
+  // Desde la ticketera vuelve a su panel con el menú del celular.
+  await orga.goto(`${tenantUrl()}/event/${event.slug}`);
+  await orga.getByRole('button', { name: 'Abrir menú' }).click();
+  await orga
+    .getByRole('dialog')
+    .getByRole('link', { name: 'Mis eventos' })
+    .click();
+  await expect(orga).toHaveURL(/\/organization$/);
 });

@@ -11,6 +11,7 @@ import { mailRouter } from '@/server/routers/mail';
 import { mercadoPagoRouter } from '@/server/routers/mercado-pago';
 import { paymentsRouter } from '@/server/routers/payments';
 import { organizerRouter } from '@/server/routers/organizer';
+import { contactsRouter } from '@/server/routers/contacts';
 import { scannerRouter } from '@/server/routers/scanner';
 import { statisticsRouter } from '@/server/routers/statistics';
 import { tagRouter } from '@/server/routers/tag';
@@ -36,6 +37,7 @@ export const appRouter = router({
   tag: tagRouter,
   accessRole: accessRoleRouter,
   scanner: scannerRouter,
+  contacts: contactsRouter,
   withdrawal: withdrawalRouter,
 });
 

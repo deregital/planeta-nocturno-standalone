@@ -18,7 +18,15 @@ type BackofficeRoute = {
   title: string;
   /** Alcanza con tener uno de estos permisos para ver la ruta. */
   anyOf: readonly TenantPermission[];
+  /** Además del permiso, hace falta este dato del usuario (ver `NavFlags`). */
+  requires?: keyof NavFlags;
 };
+
+/**
+ * Datos del usuario, aparte de los permisos, que deciden si se ve una ruta.
+ * - `contacts`: organiza algún evento con "agendar contactos" (o ya agendó).
+ */
+export type NavFlags = { contacts?: boolean };
 
 /** Menú del backoffice, en orden: la primera ruta visible es la de inicio. */
 export const BACKOFFICE_ROUTES: readonly BackofficeRoute[] = [
@@ -31,6 +39,12 @@ export const BACKOFFICE_ROUTES: readonly BackofficeRoute[] = [
     href: '/organization',
     title: 'Mis eventos',
     anyOf: ['organizer:act'],
+  },
+  {
+    href: '/organization/contacts' as Route,
+    title: 'Contactos',
+    anyOf: ['organizer:contacts'],
+    requires: 'contacts',
   },
   {
     href: '/admin/database',
@@ -71,9 +85,14 @@ export const BACKOFFICE_ROUTES: readonly BackofficeRoute[] = [
 
 export const NO_ACCESS_PATH = '/no-access' as Route;
 
-export function getVisibleRoutes(permissions: readonly TenantPermission[]) {
-  return BACKOFFICE_ROUTES.filter((route) =>
-    hasAnyPermission(permissions, route.anyOf),
+export function getVisibleRoutes(
+  permissions: readonly TenantPermission[],
+  flags: NavFlags = {},
+) {
+  return BACKOFFICE_ROUTES.filter(
+    (route) =>
+      hasAnyPermission(permissions, route.anyOf) &&
+      (!route.requires || flags[route.requires] === true),
   );
 }
 
