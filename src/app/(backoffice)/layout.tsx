@@ -4,11 +4,9 @@ import { redirect } from 'next/navigation';
 import SideBar from '@/components/admin/SideBar';
 import TopBar from '@/components/admin/TopBar';
 import { PermissionsProvider } from '@/components/rbac/PermissionsProvider';
-import { hasPermission } from '@/lib/rbac/permissions';
 import { auth } from '@/server/auth';
-import { getCurrentRequestContext } from '@/server/instance/resolve-request-context';
 import { getCurrentAccess } from '@/server/rbac/guards';
-import { hasContactsAccess } from '@/server/services/organizerContacts';
+import { getNavFlags } from '@/server/rbac/nav-flags';
 
 export default async function AdminLayout({
   children,
@@ -21,21 +19,14 @@ export default async function AdminLayout({
   if (session.user.role === 'CONTROL_ADMIN') redirect('/');
 
   const access = await getCurrentAccess();
-  // "Contactos" sólo para quien organiza un evento con agendar contactos.
-  const contacts =
-    !!access && hasPermission(access.permissions, 'organizer:contacts')
-      ? await hasContactsAccess(
-          (await getCurrentRequestContext()).db,
-          access.userId,
-        )
-      : false;
+  const navFlags = await getNavFlags(access);
 
   return (
     <SessionProvider>
       <PermissionsProvider
         roleName={access?.accessRole?.name ?? null}
         permissions={access?.permissions ?? []}
-        navFlags={{ contacts }}
+        navFlags={navFlags}
       >
         <div
           className='grid grid-rows-[auto_1fr] min-h-screen h-full'
