@@ -3,7 +3,6 @@ import {
   CONTACT_OFFLINE_TEXT,
   CONTACT_SCAN_TEXTS,
   type ContactScanOutcome,
-  sharedContactsText,
 } from '@/lib/contacts/contact-scan';
 import { type RouterOutputs } from '@/server/routers/app';
 
@@ -42,41 +41,16 @@ export type ContactCard = {
   notePending?: boolean;
 };
 
-export type SharedInfo = RouterOutputs['contacts']['scan']['shared'];
-
-/** Texto de la tarjeta: el de siempre, o el de un QR para compartir. */
-function cardTexts(
-  outcome: ContactScanOutcome,
-  shared: SharedInfo,
-): { text: string; extraInfo?: string } {
-  if (!shared) return { text: CONTACT_SCAN_TEXTS[outcome] };
-  if (outcome === 'created' || outcome === 'existing') {
-    return {
-      text: sharedContactsText(outcome, shared.count, shared.sharedBy),
-      ...(shared.count > 1 && { extraInfo: 'Ya están en Mis contactos.' }),
-    };
-  }
-  if (outcome === 'not-allowed') {
-    return {
-      text: 'No podés agendar estos contactos',
-      extraInfo:
-        'Son de eventos que vos no organizás o que no tienen agendar contactos.',
-    };
-  }
-  return { text: CONTACT_SCAN_TEXTS[outcome] };
-}
-
 export function serverCard(
   key: string,
   outcome: ContactScanOutcome,
   contact: ContactView | null,
-  shared: SharedInfo = null,
 ): ContactCard {
   return {
     key,
     at: Date.now(),
     status: outcome,
-    ...cardTexts(outcome, shared),
+    text: CONTACT_SCAN_TEXTS[outcome],
     contact,
     contactId: contact?.id ?? null,
     queuedId: null,

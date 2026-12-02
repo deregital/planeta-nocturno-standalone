@@ -4,12 +4,10 @@ import { z } from 'zod';
 import {
   CONTACT_NOTE_MAX_LENGTH,
   MAX_CONTACT_SYNC,
-  MAX_SHARED_CONTACTS,
 } from '@/lib/contacts/contact-scan';
 import { logger } from '@/server/observability/logger';
 import {
   contactScanEvents,
-  createContactShare,
   deleteContact,
   hasContactsAccess,
   listContacts,
@@ -65,7 +63,6 @@ async function withContacts(
     clientScanId: record.clientScanId,
     outcome: record.outcome,
     contact: record.contactId ? (byId.get(record.contactId) ?? null) : null,
-    shared: record.shared ?? null,
   }));
 }
 
@@ -124,35 +121,6 @@ export const contactsRouter = router({
         count: records.length,
       });
       return withContacts(ctx, organizerId, records);
-    }),
-
-  /**
-   * QR para que otro organizador del mismo evento agende estos contactos.
-   * Vence a los 10 minutos; se puede escanear varias veces mientras tanto.
-   */
-  createShare: contactsProcedure
-    .input(
-      z.object({
-        contactIds: z.array(z.uuid()).min(1).max(MAX_SHARED_CONTACTS),
-      }),
-    )
-    .mutation(async ({ ctx, input }) => {
-      const share = await createContactShare(
-        ctx.db,
-        ctx.session.user.id,
-        input.contactIds,
-      );
-      if (!share) {
-        throw new TRPCError({
-          code: 'NOT_FOUND',
-          message: 'No encontramos esos contactos.',
-        });
-      }
-      logger.info('Contact share', {
-        operation: 'contact_share',
-        count: share.count,
-      });
-      return share;
     }),
 
   list: contactsProcedure.query(({ ctx }) =>

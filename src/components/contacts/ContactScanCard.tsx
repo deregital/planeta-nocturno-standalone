@@ -21,7 +21,6 @@ const HEADER_CLASS: Record<ContactCardStatus, string> = {
   error: 'bg-amber-400 text-amber-950',
   'not-allowed': 'bg-red-500 text-white',
   invalid: 'bg-red-500 text-white',
-  expired: 'bg-red-500 text-white',
 };
 
 export function formatScanTime(at: number | string) {

@@ -8,7 +8,6 @@ import {
   ArrowUpDown,
   Pencil,
   ScanLine,
-  Share2,
   Trash2,
 } from 'lucide-react';
 import { useSession } from 'next-auth/react';
@@ -19,10 +18,6 @@ import { toast } from 'sonner';
 
 import { formatScanTime } from '@/components/contacts/ContactScanCard';
 import { ContactsStatusBar } from '@/components/contacts/ContactsStatusBar';
-import {
-  ShareContactsDialog,
-  type ShareRequest,
-} from '@/components/contacts/ShareContactsDialog';
 import {
   isNetworkError,
   useContactOutbox,
@@ -48,10 +43,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import {
-  CONTACT_NOTE_MAX_LENGTH,
-  MAX_SHARED_CONTACTS,
-} from '@/lib/contacts/contact-scan';
+import { CONTACT_NOTE_MAX_LENGTH } from '@/lib/contacts/contact-scan';
 import { type RouterOutputs } from '@/server/routers/app';
 import { trpc } from '@/server/trpc/client';
 
@@ -112,12 +104,11 @@ function SortableHeader({
 }
 
 /** Columna de acciones: no va al Excel. */
-const SHARE_COLUMN_ID = 'share';
-const EXPORT_EXCLUDED = [SHARE_COLUMN_ID];
+const ACTIONS_COLUMN_ID = 'actions';
+const EXPORT_EXCLUDED = [ACTIONS_COLUMN_ID];
 
 function contactColumns(
   onEditNote: (contact: Contact) => void,
-  onShare: (contact: Contact) => void,
   onDelete: (contact: Contact) => void,
 ): StrictColumnDef<Contact>[] {
   return [
@@ -260,52 +251,20 @@ function contactColumns(
       enableSorting: false,
     },
     {
-      accessorKey: 'sharedByName',
-      header: 'Origen',
-      cell: ({ row }) => (
-        <p className='p-2 text-sm'>
-          {row.original.sharedByName
-            ? `Compartido por ${row.original.sharedByName}`
-            : 'Escaneado'}
-        </p>
-      ),
-      meta: {
-        exportValue: (row) =>
-          row.original.sharedByName
-            ? `Compartido por ${row.original.sharedByName}`
-            : 'Escaneado',
-        exportHeader: 'Origen',
-      },
-      enableSorting: false,
-    },
-    {
-      id: SHARE_COLUMN_ID,
+      id: ACTIONS_COLUMN_ID,
       header: '',
       cell: ({ row }) => (
-        <div className='flex items-center gap-1'>
-          <Button
-            variant='ghost'
-            size='sm'
-            onClick={(event) => {
-              event.stopPropagation();
-              onShare(row.original);
-            }}
-          >
-            <Share2 />
-            Compartir
-          </Button>
-          <Button
-            variant='destructiveGhost'
-            size='sm'
-            onClick={(event) => {
-              event.stopPropagation();
-              onDelete(row.original);
-            }}
-          >
-            <Trash2 />
-            Borrar
-          </Button>
-        </div>
+        <Button
+          variant='destructiveGhost'
+          size='sm'
+          onClick={(event) => {
+            event.stopPropagation();
+            onDelete(row.original);
+          }}
+        >
+          <Trash2 />
+          Borrar
+        </Button>
       ),
       meta: { exportValue: null, exportHeader: null },
       enableSorting: false,
@@ -350,18 +309,8 @@ export function ContactsList() {
     );
   }, [contacts, eventId, search]);
 
-  const [sharing, setSharing] = useState<ShareRequest | null>(null);
   const [deleting, setDeleting] = useState<Contact | null>(null);
-  const columns = useMemo(
-    () =>
-      contactColumns(
-        setEditing,
-        (contact) =>
-          setSharing({ contactIds: [contact.id], label: contact.fullName }),
-        setDeleting,
-      ),
-    [],
-  );
+  const columns = useMemo(() => contactColumns(setEditing, setDeleting), []);
 
   async function deleteContact(contact: Contact) {
     try {
@@ -383,7 +332,6 @@ export function ContactsList() {
     );
     toast.success(`${contact.fullName} ya no está en tus contactos`);
   }
-  const tooManyToShare = filtered.length > MAX_SHARED_CONTACTS;
 
   async function saveNote(contact: Contact, note: string) {
     const normalized = note.trim() === '' ? null : note.trim();
@@ -502,35 +450,6 @@ export function ContactsList() {
           exportFileName='Mis contactos'
           exportPermission='organizer:contacts'
           exportExcludeColumnIds={EXPORT_EXCLUDED}
-          headerActions={
-            filtered.length > 0 && (
-              <div className='flex flex-col items-start gap-1'>
-                <Button
-                  variant='outline'
-                  size='sm'
-                  disabled={tooManyToShare}
-                  onClick={() =>
-                    setSharing({
-                      contactIds: filtered.map((contact) => contact.id),
-                      label:
-                        filtered.length === 1
-                          ? filtered[0]!.fullName
-                          : `${filtered.length} contactos`,
-                    })
-                  }
-                >
-                  <Share2 className='mr-2 size-4' />
-                  Compartir {filtered.length === 1 ? 'contacto' : 'lista'}
-                </Button>
-                {tooManyToShare && (
-                  <p className='text-xs text-accent-dark/70'>
-                    Hasta {MAX_SHARED_CONTACTS} por QR: filtrá por evento o
-                    nombre.
-                  </p>
-                )}
-              </div>
-            )
-          }
           noResultsPlaceholder={
             contacts.length === 0
               ? 'Todavía no agendaste a nadie. Tocá "Escanear contacto" y escaneá el QR del ticket de la gente que pasa por tu stand.'
@@ -538,8 +457,6 @@ export function ContactsList() {
           }
         />
       )}
-
-      <ShareContactsDialog request={sharing} onClose={() => setSharing(null)} />
 
       <DeleteContactDialog
         contact={deleting}

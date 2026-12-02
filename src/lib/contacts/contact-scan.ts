@@ -84,55 +84,19 @@ export function mergeNote(
  * - `not-allowed`: el ticket es de un evento sin agendar contactos (o que no
  *   es suyo, o que no está pasando).
  * - `invalid`: el QR no es un ticket.
- * - `expired`: QR para compartir contactos vencido.
  */
 export type ContactScanOutcome =
   | 'created'
   | 'existing'
   | 'not-allowed'
-  | 'invalid'
-  | 'expired';
+  | 'invalid';
 
 export const CONTACT_SCAN_TEXTS: Record<ContactScanOutcome, string> = {
   created: 'Contacto agendado',
   existing: 'Ya lo tenías agendado',
   'not-allowed': 'Este ticket no es de un evento con agendar contactos',
   invalid: 'QR inválido',
-  expired: 'Este QR para compartir venció: pedí que generen otro',
 };
-
-/**
- * Compartir contacto: el QR lleva `pn-contact:<código>`. El código es al azar
- * y vence; nunca es el QR del ticket, que sirve para entrar.
- */
-export const CONTACT_SHARE_PREFIX = 'pn-contact:';
-export const CONTACT_SHARE_TTL_MS = 10 * 60 * 1000;
-/** Contactos por QR: más que esto no entra legible en la pantalla. */
-export const MAX_SHARED_CONTACTS = 50;
-
-/** El código si el QR es para compartir contactos; si no, null. */
-export function parseContactShareCode(code: string): string | null {
-  if (!code.startsWith(CONTACT_SHARE_PREFIX)) return null;
-  const token = code.slice(CONTACT_SHARE_PREFIX.length).trim();
-  return /^[A-Za-z0-9_-]{16,64}$/.test(token) ? token : null;
-}
-
-/** Texto de la tarjeta para contactos que llegaron compartidos. */
-export function sharedContactsText(
-  outcome: ContactScanOutcome,
-  count: number,
-  sharedBy: string | null,
-): string {
-  const by = sharedBy ? ` por ${sharedBy}` : '';
-  if (outcome === 'existing') {
-    return count === 1
-      ? 'Ya lo tenías agendado'
-      : `Ya tenías los ${count} contactos`;
-  }
-  return count === 1
-    ? `Contacto compartido${by}`
-    : `${count} contactos compartidos${by}`;
-}
 
 export const CONTACT_OFFLINE_TEXT = 'Guardado en el celular';
 export const CONTACT_OFFLINE_EXTRA =

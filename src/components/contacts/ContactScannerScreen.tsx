@@ -94,12 +94,7 @@ export function ContactScannerScreen() {
         prev.map((card) => {
           const result = card.queuedId ? byId.get(card.queuedId) : undefined;
           if (!result) return card;
-          const synced = serverCard(
-            card.key,
-            result.outcome,
-            result.contact,
-            result.shared,
-          );
+          const synced = serverCard(card.key, result.outcome, result.contact);
           return { ...synced, at: card.at };
         }),
       );
@@ -121,7 +116,7 @@ export function ContactScannerScreen() {
           id: `rejected-${results[0]!.clientScanId}`,
           tone: 'warn',
           title: `${rejected === 1 ? '1 escaneo hecho sin señal no se agendó' : `${rejected} escaneos hechos sin señal no se agendaron`}`,
-          body: 'El ticket no era de un evento con agendar contactos, el QR no era válido o el QR para compartir había vencido. Están en el historial.',
+          body: 'El ticket no era de un evento con agendar contactos o el QR no era válido. Están en el historial.',
           autoHideMs: CONFLICT_NOTICE_MS,
         });
       }
@@ -227,12 +222,7 @@ export function ContactScannerScreen() {
                 { signal },
               ),
             );
-            card = serverCard(
-              key,
-              result.outcome,
-              result.contact,
-              result.shared,
-            );
+            card = serverCard(key, result.outcome, result.contact);
             if (result.outcome === 'created') {
               void utils.contacts.list.invalidate();
             }
@@ -356,9 +346,7 @@ export function ContactScannerScreen() {
         ) : (
           <p className='text-sm text-accent-dark/70'>
             Escaneá el QR del ticket de la persona para agendarla. No registra
-            el ingreso: puede entrar por la puerta igual. También podés escanear
-            el QR que te muestra otro organizador para que te comparta sus
-            contactos.
+            el ingreso: puede entrar por la puerta igual.
           </p>
         )}
       </div>

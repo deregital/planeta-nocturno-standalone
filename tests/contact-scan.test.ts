@@ -11,7 +11,6 @@ import {
   MAX_CONTACT_SCAN_AGE_MS,
   mergeNote,
   normalizeNote,
-  parseContactShareCode,
 } from '@/lib/contacts/contact-scan';
 
 const HOUR = 3_600_000;
@@ -77,17 +76,4 @@ test('una nota nueva se suma abajo y no se repite', () => {
   assert.equal(mergeNote('Primera', 'Segunda'), 'Primera\nSegunda');
   // La misma subida dos veces no la duplica.
   assert.equal(mergeNote('Primera\nSegunda', 'Segunda'), 'Primera\nSegunda');
-});
-
-test('reconoce el QR para compartir y descarta lo que no es', () => {
-  assert.equal(
-    parseContactShareCode('pn-contact:AbCdEfGhIjKlMnOpQrStUvWx'),
-    'AbCdEfGhIjKlMnOpQrStUvWx',
-  );
-  assert.equal(parseContactShareCode('pn-contact:corto'), null);
-  assert.equal(
-    parseContactShareCode('pn-contact:con espacios y más cosas'),
-    null,
-  );
-  assert.equal(parseContactShareCode('abc:def'), null);
 });
