@@ -1,7 +1,12 @@
 import { ContactScannerScreen } from '@/components/contacts/ContactScannerScreen';
-import { requireContactsPage } from '@/server/rbac/contacts-access';
+import {
+  loadMyContactCard,
+  requireContactsPage,
+} from '@/server/rbac/contacts-access';
 
 export default async function ContactScanPage() {
-  await requireContactsPage();
-  return <ContactScannerScreen />;
+  const access = await requireContactsPage();
+  return (
+    <ContactScannerScreen myCard={await loadMyContactCard(access.userId)} />
+  );
 }

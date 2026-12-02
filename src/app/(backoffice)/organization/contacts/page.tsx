@@ -1,7 +1,10 @@
 import { ContactsList } from '@/components/contacts/ContactsList';
-import { requireContactsPage } from '@/server/rbac/contacts-access';
+import {
+  loadMyContactCard,
+  requireContactsPage,
+} from '@/server/rbac/contacts-access';
 
 export default async function ContactsPage() {
-  await requireContactsPage();
-  return <ContactsList />;
+  const access = await requireContactsPage();
+  return <ContactsList myCard={await loadMyContactCard(access.userId)} />;
 }

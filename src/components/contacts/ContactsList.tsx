@@ -7,6 +7,7 @@ import {
   ArrowUp,
   ArrowUpDown,
   Pencil,
+  QrCode,
   ScanLine,
   Trash2,
 } from 'lucide-react';
@@ -18,6 +19,7 @@ import { toast } from 'sonner';
 
 import { formatScanTime } from '@/components/contacts/ContactScanCard';
 import { ContactsStatusBar } from '@/components/contacts/ContactsStatusBar';
+import { MyContactQrDialog } from '@/components/contacts/MyContactQrDialog';
 import {
   isNetworkError,
   useContactOutbox,
@@ -44,6 +46,7 @@ import {
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { CONTACT_NOTE_MAX_LENGTH } from '@/lib/contacts/contact-scan';
+import { type ContactCardData } from '@/lib/contacts/vcard';
 import { type RouterOutputs } from '@/server/routers/app';
 import { trpc } from '@/server/trpc/client';
 
@@ -276,7 +279,7 @@ function contactColumns(
  * "Mis contactos": los que agendó este organizador escaneando tickets, el más
  * nuevo primero, incluidos los de eventos que ya terminaron.
  */
-export function ContactsList() {
+export function ContactsList({ myCard }: { myCard: ContactCardData }) {
   const { data: session } = useSession();
   const utils = trpc.useUtils();
   const { online } = useNetwork();
@@ -371,16 +374,30 @@ export function ContactsList() {
         <h1 className='text-3xl font-bold text-accent'>Mis contactos</h1>
         {/* Función principal: en el celular ocupa todo el ancho y es alto
             para tocarlo con una mano en el stand. */}
-        <Button
-          asChild
-          variant='accent'
-          className='h-16 w-full gap-3 text-xl font-bold sm:h-10 sm:w-auto sm:gap-2 sm:text-base'
-        >
-          <Link href={'/organization/contacts/scan' as Route}>
-            <ScanLine className='size-7 sm:size-5' />
-            Escanear contacto
-          </Link>
-        </Button>
+        <div className='flex flex-col gap-2 sm:flex-row sm:items-center'>
+          <Button
+            asChild
+            variant='accent'
+            className='h-16 w-full gap-3 text-xl font-bold sm:h-10 sm:w-auto sm:gap-2 sm:text-base'
+          >
+            <Link href={'/organization/contacts/scan' as Route}>
+              <ScanLine className='size-7 sm:size-5' />
+              Escanear contacto
+            </Link>
+          </Button>
+          <MyContactQrDialog
+            card={myCard}
+            trigger={
+              <Button
+                variant='outline'
+                className='h-12 w-full gap-2 text-base sm:h-10 sm:w-auto'
+              >
+                <QrCode className='size-5' />
+                Mi QR de contacto
+              </Button>
+            }
+          />
+        </div>
       </div>
 
       <div className='px-4'>

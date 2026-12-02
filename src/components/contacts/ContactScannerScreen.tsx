@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowLeft, History } from 'lucide-react';
+import { ArrowLeft, History, QrCode } from 'lucide-react';
 import { useSession } from 'next-auth/react';
 import { type Route } from 'next';
 import Link from 'next/link';
@@ -16,6 +16,7 @@ import {
 } from '@/components/contacts/contact-card';
 import { ContactScanCard } from '@/components/contacts/ContactScanCard';
 import { ContactsStatusBar } from '@/components/contacts/ContactsStatusBar';
+import { MyContactQrDialog } from '@/components/contacts/MyContactQrDialog';
 import {
   type ContactSyncResult,
   isBrowserOnline,
@@ -41,6 +42,7 @@ import {
   DrawerTitle,
   DrawerTrigger,
 } from '@/components/ui/drawer';
+import { type ContactCardData } from '@/lib/contacts/vcard';
 import { trpc } from '@/server/trpc/client';
 
 /** Escaneos de esta sesión que guarda el historial. */
@@ -55,7 +57,7 @@ const BACK_LINK_CLASS =
  * No registra el ingreso. Toma solos los eventos del organizador con la
  * opción prendida que están pasando; no hay que elegir nada.
  */
-export function ContactScannerScreen() {
+export function ContactScannerScreen({ myCard }: { myCard: ContactCardData }) {
   const { data: session } = useSession();
   const userId = session?.user?.id ?? null;
   const utils = trpc.useUtils();
@@ -334,6 +336,15 @@ export function ContactScannerScreen() {
             </li>
           ))}
         </ul>
+        <MyContactQrDialog
+          card={myCard}
+          trigger={
+            <Button variant='outline' className='h-11 w-full gap-2 text-base'>
+              <QrCode className='size-5' />
+              Mostrar mi QR de contacto
+            </Button>
+          }
+        />
         <ContactsStatusBar outbox={outbox} online={online} />
         <ScanNotices notices={notices} onDismiss={dismissNotice} />
         {lastCard ? (

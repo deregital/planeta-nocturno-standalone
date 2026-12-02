@@ -42,6 +42,7 @@ rapido() {
   step "cuenta regresiva de la reserva" npm run -s test:hold-countdown
   step "pesos a dólares para PayPal" npm run -s test:paypal-usd
   step "agendar contactos (reglas)" npm run -s test:contact-scan
+  step "QR de contacto del organizador" npm run -s test:contact-vcard
 }
 
 levantar_stack() {
