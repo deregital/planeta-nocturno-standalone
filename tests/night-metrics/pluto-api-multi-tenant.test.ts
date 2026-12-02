@@ -43,6 +43,7 @@ import {
   PLUTO_NIGHT_METRICS_ACTION,
 } from '@/lib/pluto/instance-api';
 import { closeTenantDb } from '@/server/instance/get-instance-db';
+import { plutoTimeouts } from '@/server/pluto/tenant-deadline';
 import { getNightMetrics } from '@/server/services/nightMetrics';
 
 const START = new Date('2026-11-20T23:00:00.000Z');
@@ -51,9 +52,21 @@ const RANGE = {
   to: new Date(START.getTime() + 36 * 3_600_000).toISOString(),
 };
 const ROOT = 'https://pn.test';
+// Datos personales de las entradas sembradas: no tienen que salir nunca.
+const PRIVATE = {
+  dni: '41234567',
+  mail: 'privado@correo.test',
+  phone: '+5491161234567',
+};
+
+// Plazos cortos para que la productora trabada no demore la prueba.
+plutoTimeouts.tenantMs = 1_500;
+plutoTimeouts.statementMs = 800;
 
 let alfa: LoadDb;
 let beta: LoadDb;
+let lenta: LoadDb;
+let lentaEvent: string;
 let alfaEvent: string;
 let betaEvent: string;
 let betaLaterEvent: string;
@@ -103,10 +116,10 @@ async function seedNight(
     await db.raw.query(
       `INSERT INTO "emittedTicket" ("fullName", dni, mail, gender, "phoneNumber", "birthDate",
          slug, "ticketTypeId", "ticketGroupId", "eventId", "shortId", scanned, "scannedAt")
-       VALUES ('Persona', $1, 'p@mail.test', 'male', '+5491155550000', '2000-01-01',
+       VALUES ('Persona', $1, $9, 'male', $10, '2000-01-01',
          $2, $3, $4, $5, $6, $7, $8)`,
       [
-        `4000000${index}`,
+        `${PRIVATE.dni}${index}`,
         `entrada-${randomUUID().slice(0, 8)}`,
         ticketTypeIds[0],
         groupId,
@@ -114,6 +127,8 @@ async function seedNight(
         index + 1,
         scannedAt !== null,
         scannedAt,
+        PRIVATE.mail,
+        PRIVATE.phone,
       ],
     );
   }
@@ -135,11 +150,15 @@ before(async () => {
 
   const alfaDb = await createScenarioDatabase('pluto_alfa');
   const betaDb = await createScenarioDatabase('pluto_beta');
+  const lentaDb = await createScenarioDatabase('pluto_lenta');
   alfa = await openLoadDb(alfaDb);
   beta = await openLoadDb(betaDb);
+  lenta = await openLoadDb(lentaDb);
 
   await addTenant('Alfa Producciones', 'alfa', alfaDb);
   await addTenant('Beta Eventos', 'beta', betaDb);
+  // Responde, salvo en la prueba que le traba la tabla de eventos.
+  await addTenant('Lenta', 'lenta', lentaDb);
   // Activa, pero su base no existe: falla sola, sin tapar a las demás.
   await addTenant('Rota', 'rota', 'pn_night_metrics_no_existe');
   // Suspendida: no está en la agenda.
@@ -166,14 +185,17 @@ before(async () => {
     'Beta el mes que viene',
     new Date(START.getTime() + 30 * 86_400_000),
   );
+  lentaEvent = await seedNight(lenta, 'Noche Lenta', START);
 });
 
 after(async () => {
   await alfa?.close();
   await beta?.close();
+  await lenta?.close();
   for (const name of [
     'pn_load_pluto_alfa',
     'pn_load_pluto_beta',
+    'pn_load_pluto_lenta',
     'pn_night_metrics_no_existe',
   ]) {
     await closeTenantDb(name);
@@ -218,6 +240,7 @@ describe('POST /api/pluto/agenda (multi-tenant)', () => {
           url: 'https://beta.pn.test',
           events: [betaEvent, betaInvitationEvent],
         },
+        { slug: 'lenta', url: 'https://lenta.pn.test', events: [lentaEvent] },
       ],
     );
     assert.deepEqual(body.failedTenants, [{ slug: 'rota', name: 'Rota' }]);
@@ -232,6 +255,30 @@ describe('POST /api/pluto/agenda (multi-tenant)', () => {
       !JSON.stringify(body).includes(betaLaterEvent),
       'un evento fuera del rango no aparece',
     );
+  });
+
+  it('rechaza una firma vencida o adelantada (más de 5 minutos)', async () => {
+    for (const offset of [-6 * 60_000, 6 * 60_000]) {
+      const response = await agenda(
+        signedRequest(
+          `${ROOT}/api/pluto/agenda`,
+          { action: PLUTO_AGENDA_ACTION, ...RANGE },
+          { timestamp: String(Date.now() + offset) },
+        ),
+      );
+      assert.equal(response.status, 401);
+    }
+    const metrics = await nightMetrics(
+      signedRequest(
+        `${ROOT}/api/pluto/night-metrics`,
+        {
+          action: PLUTO_NIGHT_METRICS_ACTION,
+          events: [{ tenant: 'alfa', eventId: alfaEvent }],
+        },
+        { timestamp: String(Date.now() - 6 * 60_000) },
+      ),
+    );
+    assert.equal(metrics.status, 401);
   });
 
   it('rechaza una firma inválida y un cuerpo de otro endpoint', async () => {
@@ -287,11 +334,14 @@ describe('POST /api/pluto/night-metrics (multi-tenant)', () => {
     const [expectedAlfa] = await getNightMetrics(alfa.db, [alfaEvent]);
     const alfaForPluto: Partial<typeof expectedAlfa> = { ...expectedAlfa };
     delete alfaForPluto.byOrganizer;
+    delete alfaForPluto.byGender;
     assert.deepEqual(
       { ...alfaResult.metrics, asOf: null },
       { ...alfaForPluto, asOf: null },
     );
     assert.equal(alfaResult.metrics.byOrganizer, undefined);
+    assert.equal(alfaResult.metrics.byGender, undefined);
+    assert.equal(alfaResult.metrics.entryWindow.fallback, null);
     assert.deepEqual(alfaResult.metrics.tickets, {
       valid: 2,
       sold: 2,
@@ -308,10 +358,72 @@ describe('POST /api/pluto/night-metrics (multi-tenant)', () => {
     });
     assert.equal(suspended.error, 'TENANT_NOT_FOUND');
     assert.equal(broken.error, 'DATA_UNAVAILABLE');
+    const json = JSON.stringify(body);
+    assert.ok(!json.includes('Persona'), 'no viaja ningún nombre');
+    assert.ok(!json.includes(PRIVATE.dni), 'no viaja ningún DNI');
+    assert.ok(!json.includes(PRIVATE.mail), 'no viaja ningún mail');
     assert.ok(
-      !JSON.stringify(body).includes('Persona'),
-      'no viaja ningún nombre',
+      !json.includes(PRIVATE.phone.slice(-8)),
+      'no viaja ningún teléfono',
     );
+  });
+
+  it('una productora trabada va como caída y el resto vuelve a tiempo', async () => {
+    const blocker = await lenta.raw.connect();
+    try {
+      await blocker.query('BEGIN');
+      await blocker.query('LOCK TABLE event IN ACCESS EXCLUSIVE MODE');
+
+      let startedAt = Date.now();
+      const agendaResponse = await agenda(
+        signedRequest(`${ROOT}/api/pluto/agenda`, {
+          action: PLUTO_AGENDA_ACTION,
+          ...RANGE,
+        }),
+      );
+      const agendaMs = Date.now() - startedAt;
+      assert.equal(agendaResponse.status, 200);
+      const agendaBody = await agendaResponse.json();
+      assert.deepEqual(
+        agendaBody.tenants.map((tenant: { slug: string }) => tenant.slug),
+        ['alfa', 'beta'],
+      );
+      assert.deepEqual(agendaBody.failedTenants, [
+        { slug: 'lenta', name: 'Lenta' },
+        { slug: 'rota', name: 'Rota' },
+      ]);
+      assert.ok(
+        agendaMs < plutoTimeouts.tenantMs + 1_000,
+        `la agenda esperó ${agendaMs} ms`,
+      );
+
+      startedAt = Date.now();
+      const metricsResponse = await nightMetrics(
+        signedRequest(`${ROOT}/api/pluto/night-metrics`, {
+          action: PLUTO_NIGHT_METRICS_ACTION,
+          events: [
+            { tenant: 'lenta', eventId: lentaEvent },
+            { tenant: 'alfa', eventId: alfaEvent },
+          ],
+        }),
+      );
+      const metricsMs = Date.now() - startedAt;
+      assert.equal(metricsResponse.status, 200);
+      const [slow, fast] = (await metricsResponse.json()).results;
+      assert.deepEqual(slow, {
+        tenant: 'lenta',
+        eventId: lentaEvent,
+        error: 'DATA_UNAVAILABLE',
+      });
+      assert.equal(fast.metrics.event.id, alfaEvent);
+      assert.ok(
+        metricsMs < plutoTimeouts.tenantMs + 1_000,
+        `las métricas esperaron ${metricsMs} ms`,
+      );
+    } finally {
+      await blocker.query('ROLLBACK');
+      blocker.release();
+    }
   });
 
   it('pide al menos un evento y a lo sumo 50', async () => {

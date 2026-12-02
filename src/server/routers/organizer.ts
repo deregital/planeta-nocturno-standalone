@@ -1,28 +1,22 @@
 import { TRPCError } from '@trpc/server';
-import {
-  and,
-  asc,
-  between,
-  desc,
-  eq,
-  inArray,
-  isNotNull,
-  isNull,
-  not,
-} from 'drizzle-orm';
+import { and, asc, desc, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 
 import {
   event,
   eventXorganizer,
-  ticketGroup,
   ticketXorganizer,
   user,
 } from '@/drizzle/schema';
 import { eventSchema } from '@/server/schemas/event';
 import { organizerBaseSchema } from '@/server/schemas/organizer';
 import { assertCanAccessOrganizer } from '@/server/rbac/scope';
-import { notWithdrawn } from '@/server/services/withdrawal';
+import {
+  attendanceRate,
+  getNightMetrics,
+  getNightsBetween,
+  sumNightMetrics,
+} from '@/server/services/nightMetrics';
 import { permissionProcedure, router } from '@/server/trpc';
 import { endOfDayUTC } from '@/server/utils/utils';
 
@@ -231,92 +225,27 @@ export const organizerRouter = router({
       });
       const organizerIds = [organizerId, ...teamMembers.map((o) => o.id)];
 
-      // INVITATION: Get tickets sold (ticketXorganizer with non-null ticketId) within time period
-      const ticketsSoldInvitation =
-        await ctx.db.query.ticketXorganizer.findMany({
-          where: and(
-            inArray(ticketXorganizer.organizerId, organizerIds),
-            isNotNull(ticketXorganizer.ticketId),
-            between(
-              ticketXorganizer.createdAt,
-              from.toISOString(),
-              endOfDayUTC(to).toISOString(),
-            ),
-          ),
-          with: {
-            emittedTicket: {
-              columns: {
-                scanned: true,
-              },
-            },
-          },
-        });
-
-      const attendanceCountInvitation = ticketsSoldInvitation.reduce(
-        (acc, ticket) => {
-          if (ticket.emittedTicket?.scanned) {
-            acc++;
-          }
-          return acc;
-        },
-        0,
-      );
-
-      // TRADITIONAL: Get ticket groups with these organizers as invitedById within time period
-      const ticketGroups = await ctx.db.query.ticketGroup.findMany({
-        where: and(
-          inArray(ticketGroup.invitedById, organizerIds),
-          not(eq(ticketGroup.status, 'BOOKED')),
-          // Una compra arrepentida no cuenta como vendida.
-          notWithdrawn,
-          between(
-            ticketGroup.createdAt,
-            from.toISOString(),
-            endOfDayUTC(to).toISOString(),
-          ),
-        ),
-        with: {
-          emittedTickets: {
-            columns: {
-              scanned: true,
-            },
-          },
-          event: {
-            with: {
-              eventXorganizers: {
-                where: inArray(eventXorganizer.organizerId, organizerIds),
-              },
-            },
-          },
-        },
+      // Las mismas cuentas que el resto de las pantallas (nightMetrics), con
+      // las compras e invitaciones de este organizador y su equipo, en las
+      // noches que empiezan en el rango.
+      const nights = await getNightsBetween(ctx.db, {
+        from,
+        to: endOfDayUTC(to),
       });
-
-      // Calculate traditional stats
-      let ticketsSoldTraditional = 0;
-      let totalGenerated = 0;
-      let attendanceCountTraditional = 0;
-      for (const tg of ticketGroups) {
-        totalGenerated += Number(tg.totalAmount);
-        ticketsSoldTraditional += tg.amountTickets;
-        attendanceCountTraditional += tg.emittedTickets.filter(
-          (et) => et.scanned,
-        ).length;
-      }
-
-      const ticketsSold = ticketsSoldTraditional + ticketsSoldInvitation.length;
-
-      const attendancePercentage =
-        ticketsSold > 0
-          ? ((attendanceCountInvitation + attendanceCountTraditional) /
-              ticketsSold) *
-            100
-          : 0;
+      const totals = sumNightMetrics(
+        await getNightMetrics(
+          ctx.db,
+          nights.map((night) => night.id),
+          { kind: 'invitedBy', userIds: organizerIds },
+          { byOrganizer: false, entriesPerMinute: false },
+        ),
+      );
 
       return {
         statistics: {
-          ticketsSold,
-          attendancePercentage,
-          totalGenerated: Math.round(totalGenerated * 100) / 100,
+          ticketsSold: totals.tickets.valid,
+          attendancePercentage: attendanceRate(totals.tickets),
+          totalGenerated: Math.round(totals.raised * 100) / 100,
         },
       };
     }),
