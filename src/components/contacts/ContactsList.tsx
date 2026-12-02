@@ -53,6 +53,8 @@ import { trpc } from '@/server/trpc/client';
 type Contact = RouterOutputs['contacts']['list'][number];
 
 const ALL_EVENTS = 'ALL';
+/** Filtro de los agendados con un QR de contacto. */
+const NO_EVENT = 'NONE';
 
 function normalize(text: string) {
   return text
@@ -62,7 +64,8 @@ function normalize(text: string) {
     .trim();
 }
 
-function displayPhone(phone: string) {
+function displayPhone(phone: string | null) {
+  if (!phone) return '';
   try {
     return formatPhoneNumber(phone, 'INTERNATIONAL') || phone;
   } catch {
@@ -70,8 +73,8 @@ function displayPhone(phone: string) {
   }
 }
 
-function whatsappUrl(phone: string) {
-  const digits = phone.replace(/\D/g, '');
+function whatsappUrl(phone: string | null) {
+  const digits = (phone ?? '').replace(/\D/g, '');
   return digits ? `https://wa.me/${digits}` : null;
 }
 
@@ -79,6 +82,11 @@ function instagramHandle(instagram: string | null) {
   const handle = (instagram ?? '').trim().replace(/^@/, '');
   return handle || null;
 }
+
+const SOURCE_LABEL: Record<Contact['source'], string> = {
+  ticket: 'Ticket',
+  card: 'QR de contacto',
+};
 
 /** Encabezado que ordena, igual que en las otras tablas del sistema. */
 function SortableHeader({
@@ -164,16 +172,19 @@ function contactColumns(
     {
       accessorKey: 'mail',
       header: ({ column }) => <SortableHeader label='Mail' column={column} />,
-      cell: ({ row }) => (
-        <a
-          href={`mailto:${row.original.mail}`}
-          className='p-2 text-sm text-blue-500 underline hover:text-blue-500/75'
-        >
-          {row.original.mail}
-        </a>
-      ),
+      cell: ({ row }) =>
+        row.original.mail ? (
+          <a
+            href={`mailto:${row.original.mail}`}
+            className='p-2 text-sm text-blue-500 underline hover:text-blue-500/75'
+          >
+            {row.original.mail}
+          </a>
+        ) : (
+          <p className='p-2 text-sm'>-</p>
+        ),
       meta: {
-        exportValue: (row) => row.original.mail,
+        exportValue: (row) => row.original.mail ?? '',
         exportHeader: 'Mail',
       },
     },
@@ -204,12 +215,24 @@ function contactColumns(
       accessorKey: 'eventName',
       header: ({ column }) => <SortableHeader label='Evento' column={column} />,
       cell: ({ row }) => (
-        <p className='p-2 text-sm'>{row.original.eventName}</p>
+        <p className='p-2 text-sm'>{row.original.eventName ?? '-'}</p>
       ),
       meta: {
-        exportValue: (row) => row.original.eventName,
+        exportValue: (row) => row.original.eventName ?? '',
         exportHeader: 'Evento',
       },
+    },
+    {
+      accessorKey: 'source',
+      header: 'Origen',
+      cell: ({ row }) => (
+        <p className='p-2 text-sm'>{SOURCE_LABEL[row.original.source]}</p>
+      ),
+      meta: {
+        exportValue: (row) => SOURCE_LABEL[row.original.source],
+        exportHeader: 'Origen',
+      },
+      enableSorting: false,
     },
     {
       accessorKey: 'scannedAt',
@@ -298,16 +321,21 @@ export function ContactsList({ myCard }: { myCard: ContactCardData }) {
 
   const events = useMemo(() => {
     const byId = new Map<string, string>();
-    for (const contact of contacts)
-      byId.set(contact.eventId, contact.eventName);
+    for (const contact of contacts) {
+      if (contact.eventId) byId.set(contact.eventId, contact.eventName ?? '');
+    }
     return [...byId].map(([id, name]) => ({ id, name }));
   }, [contacts]);
+  const hasCardContacts = contacts.some((contact) => !contact.eventId);
 
   const filtered = useMemo(() => {
     const query = normalize(search);
     return contacts.filter(
       (contact) =>
-        (eventId === ALL_EVENTS || contact.eventId === eventId) &&
+        (eventId === ALL_EVENTS ||
+          (eventId === NO_EVENT
+            ? !contact.eventId
+            : contact.eventId === eventId)) &&
         (!query || normalize(contact.fullName).includes(query)),
     );
   }, [contacts, eventId, search]);
@@ -427,6 +455,11 @@ export function ContactsList({ myCard }: { myCard: ContactCardData }) {
                   {event.name}
                 </SelectItem>
               ))}
+              {hasCardContacts && (
+                <SelectItem value={NO_EVENT}>
+                  Sin evento (QR de contacto)
+                </SelectItem>
+              )}
             </SelectContent>
           </Select>
         </div>

@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { and, desc, eq, inArray, type SQL } from 'drizzle-orm';
+import { and, desc, eq, inArray, or, sql, type SQL } from 'drizzle-orm';
 
 import { type Db } from '@/drizzle';
 
@@ -10,6 +10,11 @@ import {
   eventXorganizer,
   organizerContact,
 } from '@/drizzle/schema';
+import {
+  contactCardKeys,
+  parseContactCard,
+  type ScannedContactCard,
+} from '@/lib/contacts/contact-card-qr';
 import {
   contactScanTime,
   type ContactScanOutcome,
@@ -133,6 +138,10 @@ export async function recordContactScan(
       : result('invalid');
   }
 
+  // QR de contacto (vCard o MeCard): no hace falta ticket ni evento activo.
+  const card = parseContactCard(input.code);
+  if (card) return recordCardContact(db, input, card, now);
+
   const ticketId = readTicketId(input.code);
   if (!ticketId) return result('invalid');
 
@@ -208,6 +217,106 @@ export async function recordContactScan(
   return result('existing', existing.id);
 }
 
+/**
+ * Agenda un QR de contacto. Si ya tenía a alguien con el mismo teléfono o
+ * mail (de otro QR de contacto), es el mismo: suma la nota y completa los
+ * datos que le faltaban, sin pisar los que tenía.
+ */
+async function recordCardContact(
+  db: Db,
+  input: ContactScanInput,
+  card: ScannedContactCard,
+  now: number,
+): Promise<ContactScanRecord> {
+  const { organizerId, clientScanId } = input;
+  const keys = contactCardKeys(card);
+  const note = normalizeNote(input.note);
+  const nowIso = new Date(now).toISOString();
+
+  const inserted = await db
+    .insert(organizerContact)
+    .values({
+      organizerId,
+      source: 'card',
+      fullName: card.fullName,
+      phoneNumber: card.phoneNumber,
+      mail: card.mail,
+      instagram: card.instagram,
+      phoneKey: keys.phoneKey,
+      mailKey: keys.mailKey,
+      scannedAt: new Date(contactScanTime(input.at, now)).toISOString(),
+      note,
+      noteUpdatedAt: note ? nowIso : null,
+      clientScanId,
+    })
+    .onConflictDoNothing()
+    .returning({ id: organizerContact.id });
+  if (inserted.length > 0) {
+    return { clientScanId, outcome: 'created', contactId: inserted[0]!.id };
+  }
+
+  const matches = [
+    keys.phoneKey ? eq(organizerContact.phoneKey, keys.phoneKey) : undefined,
+    keys.mailKey ? eq(organizerContact.mailKey, keys.mailKey) : undefined,
+  ].filter((condition): condition is SQL => !!condition);
+  const [existing] = matches.length
+    ? await db
+        .select({
+          id: organizerContact.id,
+          note: organizerContact.note,
+          clientScanId: organizerContact.clientScanId,
+          phoneNumber: organizerContact.phoneNumber,
+          mail: organizerContact.mail,
+          instagram: organizerContact.instagram,
+          phoneKey: organizerContact.phoneKey,
+          mailKey: organizerContact.mailKey,
+        })
+        .from(organizerContact)
+        .where(
+          and(eq(organizerContact.organizerId, organizerId), or(...matches)),
+        )
+        .limit(1)
+    : [];
+  if (!existing) return { clientScanId, outcome: 'invalid', contactId: null };
+  if (existing.clientScanId === clientScanId) {
+    return { clientScanId, outcome: 'created', contactId: existing.id };
+  }
+
+  const merged = mergeNote(existing.note, note);
+  // Completa sólo lo que faltaba; una clave nueva no puede chocar con otro
+  // contacto suyo (si choca, se deja como estaba).
+  const fill = {
+    ...(!existing.phoneNumber && card.phoneNumber
+      ? { phoneNumber: card.phoneNumber, phoneKey: keys.phoneKey }
+      : {}),
+    ...(!existing.mail && card.mail
+      ? { mail: card.mail, mailKey: keys.mailKey }
+      : {}),
+    ...(!existing.instagram && card.instagram
+      ? { instagram: card.instagram }
+      : {}),
+  };
+  const noteChanged = merged !== existing.note;
+  if (noteChanged || Object.keys(fill).length > 0) {
+    const update = {
+      ...(noteChanged ? { note: merged, noteUpdatedAt: nowIso } : {}),
+      updatedAt: nowIso,
+    };
+    try {
+      await db
+        .update(organizerContact)
+        .set({ ...update, ...fill })
+        .where(eq(organizerContact.id, existing.id));
+    } catch {
+      await db
+        .update(organizerContact)
+        .set(update)
+        .where(eq(organizerContact.id, existing.id));
+    }
+  }
+  return { clientScanId, outcome: 'existing', contactId: existing.id };
+}
+
 /** Contactos del organizador, el más nuevo primero. Sin DNI ni fecha de nacimiento. */
 export async function listContacts(
   db: Db,
@@ -220,21 +329,29 @@ export async function listContacts(
       id: organizerContact.id,
       eventId: organizerContact.eventId,
       eventName: eventTable.name,
-      fullName: emittedTicket.fullName,
-      mail: emittedTicket.mail,
-      phoneNumber: emittedTicket.phoneNumber,
-      instagram: emittedTicket.instagram,
+      source: organizerContact.source,
+      // Los de un ticket, del ticket; los de un QR de contacto, los guardados.
+      fullName: sql<string>`coalesce(${emittedTicket.fullName}, ${organizerContact.fullName}, '')`,
+      mail: sql<
+        string | null
+      >`coalesce(${emittedTicket.mail}, ${organizerContact.mail})`,
+      phoneNumber: sql<
+        string | null
+      >`coalesce(${emittedTicket.phoneNumber}, ${organizerContact.phoneNumber})`,
+      instagram: sql<
+        string | null
+      >`coalesce(${emittedTicket.instagram}, ${organizerContact.instagram})`,
       birthDate: emittedTicket.birthDate,
       scannedAt: organizerContact.scannedAt,
       note: organizerContact.note,
       noteUpdatedAt: organizerContact.noteUpdatedAt,
     })
     .from(organizerContact)
-    .innerJoin(
+    .leftJoin(
       emittedTicket,
       eq(emittedTicket.id, organizerContact.emittedTicketId),
     )
-    .innerJoin(eventTable, eq(eventTable.id, organizerContact.eventId))
+    .leftJoin(eventTable, eq(eventTable.id, organizerContact.eventId))
     .where(
       and(
         eq(organizerContact.organizerId, organizerId),
@@ -245,8 +362,12 @@ export async function listContacts(
     .limit(MAX_LISTED_CONTACTS);
 
   return rows.map(({ birthDate, ...row }) => {
-    const age = ageFromBirthDate(birthDate);
-    return { ...row, age: age === '-' ? null : Number(age) };
+    const age = birthDate ? ageFromBirthDate(birthDate) : '-';
+    return {
+      ...row,
+      source: row.source === 'card' ? ('card' as const) : ('ticket' as const),
+      age: age === '-' ? null : Number(age),
+    };
   });
 }
 

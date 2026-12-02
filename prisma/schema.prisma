@@ -564,21 +564,34 @@ model EmittedTicketScan {
 /// (ferias y exposiciones). No es un ingreso: no toca `scanned` ni los
 /// escaneos de la puerta.
 model OrganizerContact {
-  id              String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  emittedTicketId String        @db.Uuid
-  emittedTicket   EmittedTicket @relation("EMITTED_TICKET_X_ORGANIZER_CONTACT", fields: [emittedTicketId], references: [id], onDelete: Cascade)
-  eventId         String        @db.Uuid
-  event           Event         @relation("EVENT_X_ORGANIZER_CONTACT", fields: [eventId], references: [id], onDelete: Cascade)
-  organizerId     String        @db.Uuid
-  organizer       User          @relation("USER_X_ORGANIZER_CONTACT", fields: [organizerId], references: [id], onDelete: Cascade)
+  id              String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// Null en los agendados con un QR de contacto (sin ticket ni evento).
+  emittedTicketId String?        @db.Uuid
+  emittedTicket   EmittedTicket? @relation("EMITTED_TICKET_X_ORGANIZER_CONTACT", fields: [emittedTicketId], references: [id], onDelete: Cascade)
+  eventId         String?        @db.Uuid
+  event           Event?         @relation("EVENT_X_ORGANIZER_CONTACT", fields: [eventId], references: [id], onDelete: Cascade)
+  organizerId     String         @db.Uuid
+  organizer       User           @relation("USER_X_ORGANIZER_CONTACT", fields: [organizerId], references: [id], onDelete: Cascade)
   /// Hora del escaneo en el celular.
-  scannedAt       DateTime      @db.Timestamptz
+  scannedAt       DateTime       @db.Timestamptz
   note            String?
-  noteUpdatedAt   DateTime?     @db.Timestamptz
+  noteUpdatedAt   DateTime?      @db.Timestamptz
   /// Lo genera el celular: una subida repetida no duplica el contacto.
-  clientScanId    String        @unique(map: "organizerContact_clientScanId_key") @db.Uuid
-  createdAt       DateTime      @default(dbgenerated("CURRENT_TIMESTAMP")) @db.Timestamptz
-  updatedAt       DateTime      @default(dbgenerated("CURRENT_TIMESTAMP")) @db.Timestamptz
+  clientScanId    String         @unique(map: "organizerContact_clientScanId_key") @db.Uuid
+  createdAt       DateTime       @default(dbgenerated("CURRENT_TIMESTAMP")) @db.Timestamptz
+  updatedAt       DateTime       @default(dbgenerated("CURRENT_TIMESTAMP")) @db.Timestamptz
+  /// 'ticket' (escaneó el ticket) o 'card' (escaneó un QR de contacto).
+  source          String         @default("ticket")
+  /// Datos del QR de contacto; los de un ticket salen del ticket.
+  fullName        String?
+  phoneNumber     String?
+  mail            String?
+  instagram       String?
+  /// Teléfono (dígitos) y mail (minúsculas) para no duplicar un QR de
+  /// contacto. Únicos por organizador con índices parciales (en la migración
+  /// 20261202120000_contact_card: Prisma no los expresa).
+  phoneKey        String?
+  mailKey         String?
 
   @@unique([organizerId, emittedTicketId], map: "organizerContact_organizerId_emittedTicketId_key")
   @@index([organizerId, scannedAt(sort: Desc)], map: "organizerContact_organizerId_scannedAt_idx")

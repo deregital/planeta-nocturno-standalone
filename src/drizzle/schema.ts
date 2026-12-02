@@ -1094,8 +1094,9 @@ export const organizerContact = pgTable(
   'organizerContact',
   {
     id: uuid().defaultRandom().primaryKey().notNull(),
-    emittedTicketId: uuid().notNull(),
-    eventId: uuid().notNull(),
+    /** Null en los agendados con un QR de contacto (sin ticket ni evento). */
+    emittedTicketId: uuid(),
+    eventId: uuid(),
     organizerId: uuid().notNull(),
     scannedAt: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
     note: text(),
@@ -1107,12 +1108,36 @@ export const organizerContact = pgTable(
     updatedAt: timestamp({ withTimezone: true, mode: 'string' })
       .default(sql`CURRENT_TIMESTAMP`)
       .notNull(),
+    /** 'ticket' (escaneó el ticket) o 'card' (escaneó un QR de contacto). */
+    source: text().default('ticket').notNull(),
+    /** Datos del QR de contacto; los de un ticket salen del ticket. */
+    fullName: text(),
+    phoneNumber: text(),
+    mail: text(),
+    instagram: text(),
+    /** Teléfono (dígitos) y mail (minúsculas): no duplicar un QR de contacto. */
+    phoneKey: text(),
+    mailKey: text(),
   },
   (table) => [
     uniqueIndex('organizerContact_clientScanId_key').using(
       'btree',
       table.clientScanId.asc().nullsLast().op('uuid_ops'),
     ),
+    uniqueIndex('organizerContact_organizerId_phoneKey_key')
+      .using(
+        'btree',
+        table.organizerId.asc().nullsLast().op('uuid_ops'),
+        table.phoneKey.asc().nullsLast().op('text_ops'),
+      )
+      .where(sql`"phoneKey" IS NOT NULL`),
+    uniqueIndex('organizerContact_organizerId_mailKey_key')
+      .using(
+        'btree',
+        table.organizerId.asc().nullsLast().op('uuid_ops'),
+        table.mailKey.asc().nullsLast().op('text_ops'),
+      )
+      .where(sql`"mailKey" IS NOT NULL`),
     uniqueIndex('organizerContact_organizerId_emittedTicketId_key').using(
       'btree',
       table.organizerId.asc().nullsLast().op('uuid_ops'),

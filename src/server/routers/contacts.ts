@@ -42,7 +42,8 @@ const noteSchema = z.string().max(CONTACT_NOTE_MAX_LENGTH).nullable();
 const scanSchema = z.object({
   /** Lo genera el celular: una subida repetida no duplica el contacto. */
   clientScanId: z.uuid(),
-  code: z.string().max(500),
+  // Un ticket o un QR de contacto (vCard/MeCard), que es más largo.
+  code: z.string().max(4000),
   /** Hora del escaneo en el celular (ms epoch). */
   at: z.number(),
   note: noteSchema.optional(),

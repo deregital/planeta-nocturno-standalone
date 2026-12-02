@@ -125,7 +125,11 @@ export async function moveTicketToTrashInTx(
   await tx.insert(deletedEmittedTicket).values({
     ...ticket,
     scans,
-    contacts,
+    // Los de un ticket siempre tienen evento (el del ticket).
+    contacts: contacts.map((contact) => ({
+      ...contact,
+      eventId: contact.eventId ?? ticket.eventId,
+    })),
     invitation: invitation
       ? ({
           ...invitation,

@@ -468,3 +468,137 @@ describe('borrar contacto', () => {
     assert.equal(again.contact?.note, null);
   });
 });
+
+describe('QR de contacto (sin ticket)', () => {
+  /** Organizador con la opción en un evento que no está pasando. */
+  let orgSinEventosActivos: string;
+  const vcard = (lines: string[]) =>
+    ['BEGIN:VCARD', 'VERSION:3.0', ...lines, 'END:VCARD'].join('\r\n');
+
+  before(async () => {
+    orgSinEventosActivos = await insertUser(load.raw, 'ORGANIZER');
+    await load.raw.query(
+      `INSERT INTO "eventXOrganizer" ("eventId", "organizerId") VALUES ($1, $2)`,
+      [futuro, orgSinEventosActivos],
+    );
+  });
+
+  it('se agenda aunque no haya eventos activos, sin ticket ni evento', async () => {
+    const org = caller(orgSinEventosActivos);
+    assert.deepEqual(await org.contacts.scannerEvents(), []);
+
+    const result = await org.contacts.scan({
+      clientScanId: randomUUID(),
+      code: vcard([
+        'FN:Gabi Organiza',
+        'TEL;TYPE=CELL:+54 9 11 5555-0000',
+        'EMAIL:Gabi@Example.com',
+      ]),
+      at: Date.now(),
+      note: 'Conocida en la feria',
+    });
+    assert.equal(result.outcome, 'created');
+    assert.equal(result.contact?.fullName, 'Gabi Organiza');
+    assert.equal(result.contact?.eventId, null);
+    assert.equal(result.contact?.eventName, null);
+    assert.equal(result.contact?.source, 'card');
+    assert.equal(result.contact?.age, null);
+    assert.equal(result.contact?.note, 'Conocida en la feria');
+
+    // Un ticket, en cambio, sigue necesitando un evento activo.
+    const ticket = await org.contacts.scan({
+      clientScanId: randomUUID(),
+      code: qr(tickets[futuro]![0]!),
+      at: Date.now(),
+    });
+    assert.equal(ticket.outcome, 'not-allowed');
+  });
+
+  it('el mismo teléfono o mail no se duplica: suma la nota y completa datos', async () => {
+    const org = caller(orgSinEventosActivos);
+    // Mismo teléfono con otro formato, ahora con Instagram.
+    const byPhone = await org.contacts.scan({
+      clientScanId: randomUUID(),
+      code: vcard([
+        'FN:Gabi',
+        'TEL:5491155550000',
+        'X-SOCIALPROFILE;TYPE=instagram:https://instagram.com/gabi.o',
+      ]),
+      at: Date.now(),
+      note: 'Le interesa sponsorear',
+    });
+    assert.equal(byPhone.outcome, 'existing');
+    assert.equal(byPhone.contact?.fullName, 'Gabi Organiza');
+    assert.equal(byPhone.contact?.instagram, 'gabi.o');
+    assert.equal(
+      byPhone.contact?.note,
+      'Conocida en la feria\nLe interesa sponsorear',
+    );
+
+    // Mismo mail en mayúsculas, en MeCard.
+    const byMail = await org.contacts.scan({
+      clientScanId: randomUUID(),
+      code: 'MECARD:N:Organiza,Gabi;EMAIL:GABI@EXAMPLE.COM;;',
+      at: Date.now(),
+    });
+    assert.equal(byMail.outcome, 'existing');
+    assert.equal(byMail.contact?.id, byPhone.contact?.id);
+
+    const list = await org.contacts.list();
+    assert.equal(list.length, 1);
+  });
+
+  it('se sube igual desde la cola offline, una sola vez', async () => {
+    const org = caller(orgSinEventosActivos);
+    const scan = {
+      clientScanId: randomUUID(),
+      code: vcard(['FN:Otra Persona', 'EMAIL:otra@example.com']),
+      at: Date.now() - 60_000,
+      note: null,
+    };
+    const [first] = await org.contacts.sync({ scans: [scan] });
+    const [retry] = await org.contacts.sync({ scans: [scan] });
+    assert.equal(first!.outcome, 'created');
+    assert.equal(retry!.outcome, 'created');
+    assert.equal(retry!.contact?.id, first!.contact?.id);
+    assert.equal((await org.contacts.list()).length, 2);
+  });
+
+  it('cada organizador tiene los suyos y los puede borrar', async () => {
+    const card = vcard(['FN:Gabi Organiza', 'EMAIL:gabi@example.com']);
+    const mine = await caller(orgA).contacts.scan({
+      clientScanId: randomUUID(),
+      code: card,
+      at: Date.now(),
+    });
+    // Para orgA es nuevo, aunque otro organizador ya lo tenga.
+    assert.equal(mine.outcome, 'created');
+    await expectTrpcError(
+      caller(orgSinEventosActivos).contacts.delete({ id: mine.contact!.id }),
+      'NOT_FOUND',
+    );
+    await caller(orgA).contacts.delete({ id: mine.contact!.id });
+    const listA = await caller(orgA).contacts.list();
+    assert.ok(!listA.some((contact) => contact.id === mine.contact!.id));
+  });
+
+  it('sin acceso a Contactos, tampoco puede agendar QR de contacto', async () => {
+    await expectTrpcError(
+      caller(orgSinOpcion).contacts.scan({
+        clientScanId: randomUUID(),
+        code: vcard(['FN:X', 'EMAIL:x@example.com']),
+        at: Date.now(),
+      }),
+      'FORBIDDEN',
+    );
+  });
+
+  it('una tarjeta que no sirve da QR inválido', async () => {
+    const result = await caller(orgA).contacts.scan({
+      clientScanId: randomUUID(),
+      code: vcard(['FN:Sólo nombre']),
+      at: Date.now(),
+    });
+    assert.equal(result.outcome, 'invalid');
+  });
+});

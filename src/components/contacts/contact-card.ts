@@ -39,6 +39,8 @@ export type ContactCard = {
   note: string | null;
   /** La nota quedó en el celular, falta subirla. */
   notePending?: boolean;
+  /** QR de contacto guardado sin señal: el nombre que leyó el celular. */
+  previewName?: string | null;
 };
 
 export function serverCard(
@@ -63,6 +65,7 @@ export function queuedCard(
   queuedId: string,
   note: string | null,
   repeat: boolean,
+  previewName: string | null = null,
 ): ContactCard {
   return {
     key,
@@ -74,6 +77,7 @@ export function queuedCard(
     contactId: null,
     queuedId,
     note,
+    previewName,
   };
 }
 

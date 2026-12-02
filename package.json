@@ -26,6 +26,7 @@
     "test:paypal-usd": "node --import tsx --test tests/paypal-usd.test.ts",
     "test:contact-scan": "node --import tsx --test tests/contact-scan.test.ts",
     "test:contact-vcard": "node --import tsx --test tests/contact-vcard.test.ts",
+    "test:contact-card-qr": "node --import tsx --test tests/contact-card-qr.test.ts",
     "test:withdrawal": "node --conditions=react-server --import tsx --test tests/withdrawal.test.ts",
     "test:load": "node --import tsx --import ./tests/load/register-phone-metadata.mjs tests/load/run.ts",
     "test:scanner": "node --import tsx --import ./tests/load/register-phone-metadata.mjs --test --test-concurrency=1 tests/scanner/*.test.ts",

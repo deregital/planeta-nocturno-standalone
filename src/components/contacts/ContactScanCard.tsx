@@ -52,7 +52,7 @@ export function ContactScanCard({
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const dirty = draft.trim() !== (card.note ?? '');
-  const name = card.contact?.fullName;
+  const name = card.contact?.fullName ?? card.previewName;
 
   async function save() {
     if (!onSaveNote) return;
@@ -82,7 +82,7 @@ export function ContactScanCard({
         </span>
       </div>
       <div className='flex flex-col gap-2 p-2 text-sm text-accent-dark'>
-        {card.contact && (
+        {card.contact?.eventName && (
           <p className='break-words'>
             <span className='font-bold'>Evento:</span> {card.contact.eventName}
           </p>

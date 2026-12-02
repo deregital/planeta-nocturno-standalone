@@ -42,6 +42,7 @@ import {
   DrawerTitle,
   DrawerTrigger,
 } from '@/components/ui/drawer';
+import { parseContactCard } from '@/lib/contacts/contact-card-qr';
 import { type ContactCardData } from '@/lib/contacts/vcard';
 import { trpc } from '@/server/trpc/client';
 
@@ -195,11 +196,13 @@ export function ContactScannerScreen({ myCard }: { myCard: ContactCardData }) {
       saveCurrentDraft();
       const key = crypto.randomUUID();
       const at = Date.now();
+      // QR de contacto: el nombre se ve aunque no haya señal.
+      const previewName = parseContactCard(code)?.fullName ?? null;
 
       const queue = async () => {
         try {
           await outbox.enqueueScan({ id: key, code, at });
-          return queuedCard(key, key, null, false);
+          return queuedCard(key, key, null, false, previewName);
         } catch {
           return errorCard(
             key,
@@ -213,7 +216,7 @@ export function ContactScannerScreen({ myCard }: { myCard: ContactCardData }) {
       try {
         const queued = await outbox.findQueuedScan(code);
         if (queued) {
-          card = queuedCard(key, queued.id, queued.note, true);
+          card = queuedCard(key, queued.id, queued.note, true, previewName);
         } else if (!isBrowserOnline()) {
           card = await queue();
         } else {
@@ -268,48 +271,6 @@ export function ContactScannerScreen({ myCard }: { myCard: ContactCardData }) {
     </Link>
   );
 
-  if (eventsQuery.isLoading) {
-    return (
-      <div className='flex flex-col gap-3 p-4'>
-        <p className='text-accent-dark'>Buscando tus eventos…</p>
-      </div>
-    );
-  }
-
-  if (eventsQuery.isError && !eventsQuery.data) {
-    return (
-      <div className='flex flex-col items-start gap-3 p-4'>
-        <p className='text-accent-dark'>
-          {isNetworkError(eventsQuery.error)
-            ? 'Sin señal: no se pudieron traer tus eventos. Probá de nuevo cuando vuelva.'
-            : eventsQuery.error.message}
-        </p>
-        <Button variant='accent' onClick={() => void eventsQuery.refetch()}>
-          Reintentar
-        </Button>
-        <ContactsStatusBar outbox={outbox} online={online} />
-      </div>
-    );
-  }
-
-  if (events.length === 0) {
-    return (
-      <div className='flex flex-col items-start gap-3 p-4'>
-        <p className='text-accent-dark'>
-          No tenés eventos pasando ahora con agendar contactos. El escáner toma
-          los eventos desde 12 horas antes de que empiecen hasta que terminan.
-        </p>
-        <Link
-          href={'/organization/contacts' as Route}
-          className='text-accent underline underline-offset-2'
-        >
-          Ver mis contactos
-        </Link>
-        <ContactsStatusBar outbox={outbox} online={online} />
-      </div>
-    );
-  }
-
   const lastCard = cards[0];
 
   return (
@@ -326,16 +287,32 @@ export function ContactScannerScreen({ myCard }: { myCard: ContactCardData }) {
         onScanSuccessAction={onScan}
       />
       <div className='flex w-full flex-col gap-3 p-4'>
-        <ul aria-label='Eventos del escáner' className='flex flex-wrap gap-2'>
-          {events.map((event) => (
-            <li
-              key={event.id}
-              className='max-w-full min-w-0 truncate rounded-full border border-accent bg-accent-ultra-light px-3 py-1 text-xs font-medium text-accent-dark'
-            >
-              {event.name}
-            </li>
-          ))}
-        </ul>
+        {events.length > 0 ? (
+          <ul aria-label='Eventos del escáner' className='flex flex-wrap gap-2'>
+            {events.map((event) => (
+              <li
+                key={event.id}
+                className='max-w-full min-w-0 truncate rounded-full border border-accent bg-accent-ultra-light px-3 py-1 text-xs font-medium text-accent-dark'
+              >
+                {event.name}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <EventsNotice
+            loading={eventsQuery.isLoading}
+            error={
+              // Sin señal la consulta queda en pausa: no es "sin eventos".
+              (eventsQuery.isError && isNetworkError(eventsQuery.error)) ||
+              (!online && !eventsQuery.data)
+                ? 'Sin señal: no sabemos qué eventos están activos. Lo que escanees se guarda en el celular.'
+                : eventsQuery.isError
+                  ? eventsQuery.error.message
+                  : null
+            }
+            onRetry={() => void eventsQuery.refetch()}
+          />
+        )}
         <MyContactQrDialog
           card={myCard}
           trigger={
@@ -356,12 +333,45 @@ export function ContactScannerScreen({ myCard }: { myCard: ContactCardData }) {
           />
         ) : (
           <p className='text-sm text-accent-dark/70'>
-            Escaneá el QR del ticket de la persona para agendarla. No registra
-            el ingreso: puede entrar por la puerta igual.
+            {events.length > 0
+              ? 'Escaneá el QR del ticket de la persona para agendarla (no registra el ingreso: entra por la puerta igual) o un QR de contacto.'
+              : 'Escaneá un QR de contacto: el "Mi QR de contacto" de otro organizador o la tarjeta que comparte cualquier celular.'}
           </p>
         )}
       </div>
     </div>
+  );
+}
+
+/** Arriba del escáner cuando no hay eventos activos (o no se sabe). */
+function EventsNotice({
+  loading,
+  error,
+  onRetry,
+}: {
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
+}) {
+  if (loading) {
+    return <p className='text-sm text-accent-dark/70'>Buscando tus eventos…</p>;
+  }
+  if (error) {
+    return (
+      <div className='flex flex-wrap items-center gap-2 rounded-xl bg-amber-100 px-3 py-2 text-sm text-amber-900'>
+        <p className='min-w-0 flex-1 break-words'>{error}</p>
+        <Button variant='ghost' size='sm' onClick={onRetry}>
+          Reintentar
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <p className='rounded-xl bg-accent-ultra-light px-3 py-2 text-sm text-accent-dark'>
+      Sin eventos activos: podés escanear QR de contacto. Los tickets se agendan
+      desde 12 horas antes de que empiece un evento con agendar contactos hasta
+      que termina.
+    </p>
   );
 }
 
