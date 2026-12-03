@@ -48,9 +48,11 @@ export async function redeemInvitation(
   // Checkout
   await caller.events.getById(eventId);
   await caller.ticketGroup.getTotalPriceById(ticketGroupId);
-  await caller.emittedTickets.createMany([
-    buyerInput(5_000_000 + guestIndex, ticketType.id, ticketGroupId, eventId),
-  ]);
+  await caller.emittedTickets.createMany({
+    tickets: [
+      buyerInput(5_000_000 + guestIndex, ticketType.id, ticketGroupId, eventId),
+    ],
+  });
   await updateTicketGroupStatus(db, ticketGroupId, 'FREE');
   return {
     status: 'redeemed',

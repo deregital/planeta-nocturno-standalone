@@ -208,8 +208,8 @@ function redeemInvitationCode(
         }
         // Otro navegador (la misma persona en otro dispositivo, o alguien a
         // quien le reenviaron el link): tiene su propia reserva y la anterior
-        // sigue viva. El código se lo queda el primero que le da a Adquirir
-        // (claimInvitation + emittedTickets.createMany).
+        // sigue viva. El código se lo queda el primero que le da a Adquirir:
+        // emittedTickets.createMany lo reclama en la transacción que emite.
       } else if (existing) {
         const [hold] = await tx
           .select({
@@ -860,44 +860,6 @@ export const ticketGroupRouter = router({
           })),
         )
         .returning();
-    }),
-  /**
-   * Al darle a Adquirir con un link de invitación: el código pasa a apuntar a
-   * esta reserva si nadie lo usó todavía. Varias personas pueden tener el link
-   * abierto; createMany sólo emite para la reserva a la que apunta el código.
-   */
-  claimInvitation: publicProcedure
-    .input(
-      z.object({
-        ticketGroupId: z.uuid(),
-        code: INVITATION_CODE_SCHEMA,
-      }),
-    )
-    .mutation(async ({ ctx, input }) => {
-      const [group] = await ctx.db
-        .select({ eventId: ticketGroup.eventId })
-        .from(ticketGroup)
-        .where(
-          and(
-            eq(ticketGroup.id, input.ticketGroupId),
-            eq(ticketGroup.status, 'BOOKED'),
-          ),
-        );
-      if (!group) return { status: 'expired' as const };
-
-      const [claimed] = await ctx.db
-        .update(ticketXorganizer)
-        .set({ ticketGroupId: input.ticketGroupId })
-        .where(
-          and(
-            eq(ticketXorganizer.eventId, group.eventId),
-            eq(ticketXorganizer.code, input.code.toUpperCase()),
-            isNull(ticketXorganizer.ticketId),
-          ),
-        )
-        .returning({ code: ticketXorganizer.code });
-
-      return { status: claimed ? ('ok' as const) : ('already_used' as const) };
     }),
   updateTicketXOrganizerTicketId: publicProcedure
     .input(

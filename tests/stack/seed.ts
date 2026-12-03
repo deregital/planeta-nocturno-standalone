@@ -239,11 +239,11 @@ async function sell(
     ticketsPerType: [{ ticketTypeId, amount }],
     invitedBy: null,
   });
-  await caller.emittedTickets.createMany(
-    Array.from({ length: amount }, () =>
+  await caller.emittedTickets.createMany({
+    tickets: Array.from({ length: amount }, () =>
       buyer(ticketTypeId, groupId, eventId, label),
     ),
-  );
+  });
   await updateTicketGroupStatus(db, groupId, status);
   return groupId;
 }
@@ -268,9 +268,9 @@ async function redeemAll(
     });
     if (redeemed.status !== 'ok')
       throw new Error(`Código ${code}: ${redeemed.status}`);
-    await caller.emittedTickets.createMany([
-      buyer(ticketTypeId, redeemed.ticketGroupId, eventId, label),
-    ]);
+    await caller.emittedTickets.createMany({
+      tickets: [buyer(ticketTypeId, redeemed.ticketGroupId, eventId, label)],
+    });
     await updateTicketGroupStatus(db, redeemed.ticketGroupId, 'FREE');
     groups.push(redeemed.ticketGroupId);
   }

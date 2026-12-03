@@ -40,6 +40,7 @@ rapido() {
   step "videos de ayuda" npm run -s test:guide-videos
   step "importación de usuarios" npm run -s test:user-import
   step "cuenta regresiva de la reserva" npm run -s test:hold-countdown
+  step "reintento ante deadlock" npm run -s test:transaction-retry
   step "pesos a dólares para PayPal" npm run -s test:paypal-usd
   step "agendar contactos (reglas)" npm run -s test:contact-scan
   step "QR de contacto del organizador" npm run -s test:contact-vcard

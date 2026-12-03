@@ -284,7 +284,7 @@ async function main() {
       const general = type('fiesta-paga', 'General');
       const group = await reserve('fiesta-paga', 'General');
       const ticket = buyer(general.id, group, e.id);
-      await anon.emittedTickets.createMany([ticket]);
+      await anon.emittedTickets.createMany({ tickets: [ticket] });
       await raw.query(
         `UPDATE "ticketGroup" SET "paymentMethod" = 'MERCADO_PAGO' WHERE id = $1`,
         [group],
@@ -324,7 +324,7 @@ async function main() {
       const general = type('fiesta-paga', 'General');
       const group = await reserve('fiesta-paga', 'General');
       const ticket = buyer(general.id, group, e.id);
-      await anon.emittedTickets.createMany([ticket]);
+      await anon.emittedTickets.createMany({ tickets: [ticket] });
       await raw.query(
         `UPDATE "ticketGroup" SET "paymentMethod" = 'MERCADO_PAGO' WHERE id = $1`,
         [group],
@@ -352,9 +352,11 @@ async function main() {
     async () => {
       const e = event('ultimas-entradas');
       const group = await reserve('ultimas-entradas', 'Anticipada');
-      await anon.emittedTickets.createMany([
-        buyer(type('ultimas-entradas', 'Anticipada').id, group, e.id),
-      ]);
+      await anon.emittedTickets.createMany({
+        tickets: [
+          buyer(type('ultimas-entradas', 'Anticipada').id, group, e.id),
+        ],
+      });
       const initPoint = await anon.mercadoPago.createPreference({
         ticketGroupId: group,
       });
@@ -392,9 +394,9 @@ async function main() {
 
         const e = event('fiesta-paga');
         const group = await reserve('fiesta-paga', 'General');
-        await anon.emittedTickets.createMany([
-          buyer(type('fiesta-paga', 'General').id, group, e.id),
-        ]);
+        await anon.emittedTickets.createMany({
+          tickets: [buyer(type('fiesta-paga', 'General').id, group, e.id)],
+        });
         const methodOf = async () =>
           (
             await raw.query<{ m: string | null }>(
@@ -567,7 +569,7 @@ async function main() {
         const e = event('fiesta-paga');
         const group = await reserve('fiesta-paga', 'General');
         const ticket = buyer(type('fiesta-paga', 'General').id, group, e.id);
-        await anon.emittedTickets.createMany([ticket]);
+        await anon.emittedTickets.createMany({ tickets: [ticket] });
 
         const start = await anon.payments.start({
           ticketGroupId: group,
@@ -702,7 +704,7 @@ async function main() {
       const buy = async () => {
         const group = await reserve('fiesta-paga', 'General');
         const ticket = buyer(type('fiesta-paga', 'General').id, group, e.id);
-        await anon.emittedTickets.createMany([ticket]);
+        await anon.emittedTickets.createMany({ tickets: [ticket] });
         const start = await anon.payments.start({
           ticketGroupId: group,
           method: 'TALO',
@@ -978,7 +980,7 @@ async function main() {
         const startPayPal = async () => {
           const group = await reserve('fiesta-paga', 'General');
           const ticket = buyer(type('fiesta-paga', 'General').id, group, e.id);
-          await anon.emittedTickets.createMany([ticket]);
+          await anon.emittedTickets.createMany({ tickets: [ticket] });
           const start = await anon.payments.start({
             ticketGroupId: group,
             method: 'PAYPAL',
@@ -1139,9 +1141,9 @@ async function main() {
         await rejects(reserve('fiesta-paga', 'General'), 'BAD_REQUEST');
         // La reserva hecha antes de bloquear no se completa.
         await rejects(
-          anon.emittedTickets.createMany([
-            buyer(type('fiesta-paga', 'General').id, pending, e.id),
-          ]),
+          anon.emittedTickets.createMany({
+            tickets: [buyer(type('fiesta-paga', 'General').id, pending, e.id)],
+          }),
           'BAD_REQUEST',
         );
         await rejects(
@@ -1234,34 +1236,27 @@ async function main() {
         'abrir el link en otro navegador le sacó la reserva a A',
       );
 
-      // A abrió primero y B después, pero A le da a Adquirir primero: gana A.
+      // A abrió primero y B después (el código apunta a B), pero A le da a
+      // Adquirir primero: createMany reclama el código y gana A.
       const invitation = type('egresados', 'Invitación');
-      const claimA = await anon.ticketGroup.claimInvitation({
-        ticketGroupId: a.ticketGroupId,
-        code,
-      });
-      assert(claimA.status === 'ok', `reclamo de A: ${claimA.status}`);
       const holder = buyer(invitation.id, a.ticketGroupId, e.id);
-      await anon.emittedTickets.createMany([holder]);
-
-      const claimB = await anon.ticketGroup.claimInvitation({
-        ticketGroupId: b.ticketGroupId,
-        code,
+      await anon.emittedTickets.createMany({
+        tickets: [holder],
+        invitationCode: code,
       });
-      assert(
-        claimB.status === 'already_used',
-        `reclamo de B después de A: ${claimB.status}`,
-      );
+
       await rejects(
-        anon.emittedTickets.createMany([
-          buyer(invitation.id, b.ticketGroupId, e.id),
-        ]),
+        anon.emittedTickets.createMany({
+          tickets: [buyer(invitation.id, b.ticketGroupId, e.id)],
+          invitationCode: code,
+        }),
         'CONFLICT',
       );
       await rejects(
-        anon.emittedTickets.createMany([
-          buyer(invitation.id, a.ticketGroupId, e.id),
-        ]),
+        anon.emittedTickets.createMany({
+          tickets: [buyer(invitation.id, a.ticketGroupId, e.id)],
+          invitationCode: code,
+        }),
         'CONFLICT',
       );
       const c = await anon.ticketGroup.redeemInvitation({
@@ -1272,10 +1267,90 @@ async function main() {
         c.status === 'already_used',
         `canje después de usado: ${c.status}`,
       );
-      const same = await anon.emittedTickets.createMany([holder]);
+      const same = await anon.emittedTickets.createMany({
+        tickets: [holder],
+        invitationCode: code,
+      });
       assert(
         same.length === 1,
         'el reintento de quien la emitió no devolvió su entrada',
+      );
+    },
+  );
+
+  await check(
+    'RCA-24/11',
+    'abrir el link mientras otro navegador emite con el mismo código no traba la compra',
+    async () => {
+      const e = event('egresados');
+      const invitation = type('egresados', 'Invitación');
+      const {
+        rows: [{ code }],
+      } = await raw.query<{ code: string }>(
+        `SELECT code FROM "ticketXOrganizer" WHERE "eventId" = $1 AND "ticketId" IS NULL AND "ticketGroupId" IS NULL ORDER BY "shortId" LIMIT 1`,
+        [e.id],
+      );
+      const guest = await anon.ticketGroup.redeemInvitation({
+        eventId: e.id,
+        code,
+      });
+      assert(guest.status === 'ok', `canje: ${guest.status}`);
+
+      // Otra conexión hace lo que redeemInvitationCode: bloquea el código...
+      const opener = await raw.connect();
+      let insertError: unknown = null;
+      try {
+        await opener.query('BEGIN');
+        await opener.query(`SET LOCAL lock_timeout = '5s'`);
+        await opener.query(
+          `SELECT code FROM "ticketXOrganizer" WHERE "eventId" = $1 AND code = $2 FOR UPDATE`,
+          [e.id, code],
+        );
+        const {
+          rows: [{ pid: openerPid }],
+        } = await opener.query<{ pid: number }>(
+          'SELECT pg_backend_pid() AS pid',
+        );
+
+        // ...mientras la invitada le da a Adquirir: bloquea su grupo y espera el código.
+        const purchase = anon.emittedTickets.createMany({
+          tickets: [buyer(invitation.id, guest.ticketGroupId, e.id)],
+          invitationCode: code,
+        });
+        purchase.catch(() => {});
+        let waiting = false;
+        for (let i = 0; i < 50 && !waiting; i++) {
+          const { rows } = await raw.query<{ n: number }>(
+            `SELECT count(*)::int AS n FROM pg_stat_activity
+              WHERE datname = current_database() AND pid <> $1
+                AND wait_event_type = 'Lock' AND query ILIKE '%ticketXOrganizer%'`,
+            [openerPid],
+          );
+          waiting = rows[0].n > 0;
+          if (!waiting) await new Promise((r) => setTimeout(r, 100));
+        }
+        assert(waiting, 'la compra no quedó esperando el código');
+
+        // ...y con el código tomado inserta una reserva del mismo evento. Con el
+        // lock del evento en el checkout, esto cerraba el ciclo (40P01).
+        try {
+          await opener.query(
+            `INSERT INTO "ticketGroup" (event_id, status, "amountTickets") VALUES ($1, 'BOOKED', 1)`,
+            [e.id],
+          );
+        } catch (error) {
+          insertError = error;
+        }
+        await opener.query('ROLLBACK');
+
+        const tickets = await purchase;
+        assert(tickets.length === 1, 'la compra no emitió la entrada');
+      } finally {
+        opener.release();
+      }
+      assert(
+        !insertError,
+        `abrir el link chocó con la compra: ${insertError instanceof Error ? insertError.message : String(insertError)}`,
       );
     },
   );
@@ -1454,9 +1529,9 @@ async function main() {
     async () => {
       const later = event('mas-tarde');
       const group = await reserve('mas-tarde', 'General');
-      const [ticket] = await anon.emittedTickets.createMany([
-        buyer(type('mas-tarde', 'General').id, group, later.id),
-      ]);
+      const [ticket] = await anon.emittedTickets.createMany({
+        tickets: [buyer(type('mas-tarde', 'General').id, group, later.id)],
+      });
       await raw.query(
         `UPDATE "ticketGroup" SET status = 'FREE' WHERE id = $1`,
         [group],
