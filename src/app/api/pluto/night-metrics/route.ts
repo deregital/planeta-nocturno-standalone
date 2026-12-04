@@ -9,6 +9,11 @@ import {
 } from '@/server/pluto/instance-tenants';
 import { readSignedPlutoBody } from '@/server/pluto/signed-body';
 import {
+  createTenantDeadline,
+  plutoTimeouts,
+  TenantDeadlineError,
+} from '@/server/pluto/tenant-deadline';
+import {
   getNightMetrics,
   type NightMetrics,
 } from '@/server/services/nightMetrics';
@@ -34,17 +39,27 @@ const nightMetricsRequestSchema = z.object({
 
 type ResultError = 'TENANT_NOT_FOUND' | 'EVENT_NOT_FOUND' | 'DATA_UNAVAILABLE';
 
-/** Pluto recibe sólo totales: el desglose por organizador lleva nombres. */
-function forPluto({ byOrganizer: _byOrganizer, ...metrics }: NightMetrics) {
+/**
+ * Pluto recibe sólo totales: el desglose por organizador lleva nombres y el de
+ * género no lo usa.
+ */
+function forPluto({
+  byOrganizer: _byOrganizer,
+  byGender: _byGender,
+  ...metrics
+}: NightMetrics) {
   return metrics;
 }
 
 /**
  * Las métricas de la noche de los eventos que pide Pluto, de cualquier
  * productora de la instancia. Cada evento vuelve con sus métricas o con el
- * motivo por el que no se pudieron calcular.
+ * motivo por el que no se pudieron calcular: una productora que falla o no
+ * responde a tiempo (ver plutoTimeouts) vuelve como DATA_UNAVAILABLE.
  */
 export async function POST(request: Request) {
+  // El tiempo del pedido corre desde que llega: incluye listar las productoras.
+  const withDeadline = createTenantDeadline();
   const signed = await readSignedPlutoBody(
     request,
     nightMetricsRequestSchema,
@@ -94,16 +109,33 @@ export async function POST(request: Request) {
         return;
       }
       try {
-        const metrics = await getNightMetrics(await tenant.getDb(), eventIds);
+        const metrics = await withDeadline(async () =>
+          getNightMetrics(
+            await tenant.getDb(),
+            eventIds,
+            { kind: 'all' },
+            {
+              byOrganizer: false,
+              statementTimeoutMs: plutoTimeouts.statementMs,
+            },
+          ),
+        );
         metricsByTenant.set(
           slug,
           new Map(metrics.map((item) => [item.event.id, item])),
         );
       } catch (error) {
-        logger.error(`${LOG_PREFIX} Unable to compute night metrics`, {
-          instance_key: slug,
-          error,
-        });
+        if (error instanceof TenantDeadlineError) {
+          logger.warn(`${LOG_PREFIX} Tenant timed out`, {
+            instance_key: slug,
+            after_ms: error.afterMs,
+          });
+        } else {
+          logger.error(`${LOG_PREFIX} Unable to compute night metrics`, {
+            instance_key: slug,
+            error,
+          });
+        }
         metricsByTenant.set(slug, 'DATA_UNAVAILABLE');
       }
     },
