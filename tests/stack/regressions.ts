@@ -944,6 +944,26 @@ async function main() {
 
       const before = await admin.payments.paypalSettings();
       assert(before.clientId === null, 'ya había una cuenta de PayPal');
+      assert(before.sandboxEnabled, 'el stack no habilita el sandbox');
+
+      // Producción (sin PAYPAL_SANDBOX_ENABLED) sólo acepta credenciales Live.
+      process.env.PAYPAL_SANDBOX_ENABLED = 'false';
+      try {
+        await rejects(
+          admin.payments.savePayPalCredentials({
+            clientId: process.env.PAYPAL_CLIENT_ID!,
+            clientSecret: process.env.PAYPAL_CLIENT_SECRET!,
+            sandbox: true,
+          }),
+          'BAD_REQUEST',
+        );
+        assert(
+          !(await admin.payments.paypalSettings()).sandboxEnabled,
+          'muestra el switch de sandbox en producción',
+        );
+      } finally {
+        process.env.PAYPAL_SANDBOX_ENABLED = 'true';
+      }
 
       await rejects(
         admin.payments.savePayPalCredentials({

@@ -9,6 +9,7 @@ import { paypalSettings } from '@/drizzle/schema';
 import { logger } from '@/server/observability/logger';
 import {
   deletePayPalWebhook,
+  isPayPalSandboxEnabled,
   type PayPalCredentials,
   PayPalError,
   registerPayPalWebhook,
@@ -36,12 +37,17 @@ export async function getPayPalSettings(db: Db): Promise<PayPalSettingsState> {
     where: eq(paypalSettings.id, ROW_ID),
   });
   const rate = row?.usdRate ? Number(row.usdRate) : null;
+  // Unas de sandbox guardadas antes no cobran donde el sandbox está apagado.
+  const usable =
+    row?.clientId &&
+    row.clientSecret &&
+    (!row.sandbox || isPayPalSandboxEnabled());
   return {
     credentials:
-      row?.clientId && row.clientSecret
+      row && usable
         ? {
-            clientId: row.clientId,
-            clientSecret: decryptString(row.clientSecret),
+            clientId: row.clientId!,
+            clientSecret: decryptString(row.clientSecret!),
             sandbox: row.sandbox,
           }
         : null,
@@ -66,6 +72,13 @@ export async function savePayPalCredentials(
   ctx: PaymentContext,
   input: { clientId: string; clientSecret: string | null; sandbox: boolean },
 ) {
+  if (input.sandbox && !isPayPalSandboxEnabled()) {
+    throw new TRPCError({
+      code: 'BAD_REQUEST',
+      message:
+        'Acá sólo se aceptan credenciales de producción (pestaña Live en PayPal)',
+    });
+  }
   const current = await getPayPalSettings(ctx.db);
   // El secreto no vuelve al navegador: vacío es "dejar el que estaba", si es
   // de la misma app.

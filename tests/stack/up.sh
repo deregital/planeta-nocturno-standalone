@@ -133,6 +133,12 @@ EOF
   # shellcheck disable=SC1091
   source "$RUN/env.sh"
 fi
+# Credenciales de sandbox de PayPal: producción no las acepta, el stack sí.
+if ! grep -q PAYPAL_SANDBOX_ENABLED "$RUN/env.sh"; then
+  echo 'export PAYPAL_SANDBOX_ENABLED=true' >> "$RUN/env.sh"
+  # shellcheck disable=SC1091
+  source "$RUN/env.sh"
+fi
 
 # ── Build ────────────────────────────────────────────────────────────────────
 # En .next-stack y no en .next: si no, pisa la carpeta de un `next dev` abierto.

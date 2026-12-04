@@ -20,6 +20,7 @@ import {
   savePayPalCredentials,
   setPayPalUsdRate,
 } from '@/server/payments/paypal/settings';
+import { isPayPalSandboxEnabled } from '@/server/payments/paypal/client';
 import { PAYMENT_PROVIDERS } from '@/server/payments/registry';
 import {
   acceptTaloUnderpaid,
@@ -226,6 +227,8 @@ export const paymentsRouter = router({
       return {
         clientId: settings.credentials?.clientId ?? null,
         sandbox: settings.credentials?.sandbox ?? false,
+        /** Si se pueden cargar credenciales de prueba (testing y desarrollo). */
+        sandboxEnabled: isPayPalSandboxEnabled(),
         webhook: settings.webhookId !== null,
         usdRate: settings.usdRate,
         usdRateUpdatedAt: settings.usdRateUpdatedAt,

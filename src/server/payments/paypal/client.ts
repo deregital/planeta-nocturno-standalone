@@ -20,6 +20,16 @@ export class PayPalError extends Error {
 }
 
 /**
+ * Credenciales de prueba (sandbox) sólo con PAYPAL_SANDBOX_ENABLED=true
+ * (testing y desarrollo). En producción, sin la variable, sólo se aceptan
+ * credenciales Live: con unas de sandbox los compradores "pagarían" con plata
+ * ficticia y recibirían tickets reales.
+ */
+export function isPayPalSandboxEnabled() {
+  return process.env.PAYPAL_SANDBOX_ENABLED?.trim() === 'true';
+}
+
+/**
  * La API según el modo de la cuenta. PAYPAL_API_URL la reemplaza siempre (el
  * entorno de prueba apunta al simulador).
  */

@@ -55,6 +55,7 @@ export function PayPalSettings() {
 type Saved = {
   clientId: string | null;
   sandbox: boolean;
+  sandboxEnabled: boolean;
   webhook: boolean;
   usdRate: number | null;
   usdRateUpdatedAt: string | null;
@@ -69,7 +70,9 @@ function CredentialsForm({
 }) {
   const [clientId, setClientId] = useState(saved.clientId ?? '');
   const [clientSecret, setClientSecret] = useState('');
-  const [sandbox, setSandbox] = useState(saved.sandbox);
+  const [sandboxChoice, setSandbox] = useState(saved.sandbox);
+  // Sin sandbox habilitado (producción) siempre son credenciales Live.
+  const sandbox = saved.sandboxEnabled && sandboxChoice;
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -122,28 +125,32 @@ function CredentialsForm({
         <p className='text-sm text-muted-foreground'>
           En{' '}
           <a
-            href='https://developer.paypal.com/dashboard/applications'
+            href={`https://developer.paypal.com/dashboard/applications/${sandbox ? 'sandbox' : 'live'}`}
             target='_blank'
             rel='noopener noreferrer'
             className='font-medium text-accent underline'
           >
             developer.paypal.com
           </a>
-          , entrá a Apps &amp; Credentials, creá una app y copiá el Client ID y
-          el Secret.
+          , entrá a <b>Apps &amp; Credentials</b>, tocá la pestaña{' '}
+          <b>{sandbox ? 'Sandbox' : 'Live'}</b> y creá la app con{' '}
+          <b>Create App</b>. Después copiá acá el Client ID y el Secret.
         </p>
       </div>
 
-      <div className='flex items-center gap-2'>
-        <Switch
-          id='paypal-sandbox'
-          checked={sandbox}
-          onCheckedChange={setSandbox}
-        />
-        <Label htmlFor='paypal-sandbox' className='text-sm'>
-          Credenciales de prueba (sandbox)
-        </Label>
-      </div>
+      {/* Sólo en testing y desarrollo: en producción, credenciales Live. */}
+      {saved.sandboxEnabled && (
+        <div className='flex items-center gap-2'>
+          <Switch
+            id='paypal-sandbox'
+            checked={sandbox}
+            onCheckedChange={setSandbox}
+          />
+          <Label htmlFor='paypal-sandbox' className='text-sm'>
+            Credenciales de prueba (sandbox)
+          </Label>
+        </div>
+      )}
 
       <div className='flex flex-col gap-1.5'>
         <Label htmlFor='paypal-client-id'>Client ID</Label>
