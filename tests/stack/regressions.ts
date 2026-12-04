@@ -1308,7 +1308,7 @@ async function main() {
       const {
         rows: [{ code }],
       } = await raw.query<{ code: string }>(
-        `SELECT code FROM "ticketXOrganizer" WHERE "eventId" = $1 AND "ticketId" IS NULL AND "ticketGroupId" IS NULL ORDER BY "shortId" LIMIT 1`,
+        `SELECT code FROM "ticketXOrganizer" WHERE "eventId" = $1 AND "ticketId" IS NULL ORDER BY "shortId" LIMIT 1`,
         [e.id],
       );
       const guest = await anon.ticketGroup.redeemInvitation({
@@ -1322,7 +1322,10 @@ async function main() {
       let insertError: unknown = null;
       try {
         await opener.query('BEGIN');
-        await opener.query(`SET LOCAL lock_timeout = '5s'`);
+        // Menos que deadlock_timeout (1 s): si el INSERT de abajo espera un
+        // lock, falla acá antes de que Postgres corte la compra y el reintento
+        // de createMany lo tape.
+        await opener.query(`SET LOCAL lock_timeout = '300ms'`);
         await opener.query(
           `SELECT code FROM "ticketXOrganizer" WHERE "eventId" = $1 AND code = $2 FOR UPDATE`,
           [e.id, code],
@@ -1687,9 +1690,6 @@ async function main() {
     },
   );
 
-  await raw.end();
-  await db.$client.end();
-
   // Último: mueve códigos del jefe y los devuelve, sin dejar nada distinto.
   await check(
     'R01',
@@ -1811,6 +1811,9 @@ async function main() {
       );
     },
   );
+
+  await raw.end();
+  await db.$client.end();
 
   const failed = results.filter((result) => !result.ok);
   console.log(`\n${results.length - failed.length}/${results.length} bien`);
