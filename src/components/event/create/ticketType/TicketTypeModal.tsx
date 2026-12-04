@@ -98,6 +98,7 @@ export default function TicketTypeModal({
         imageUrl: ticketType.imageUrl ?? null,
         organizers: ticketType.organizers || [],
         allowMultipleScans: ticketType.allowMultipleScans ?? false,
+        soldOut: ticketType.soldOut ?? false,
       };
     }
     return {
@@ -403,6 +404,7 @@ export default function TicketTypeModal({
               }
               type='number'
               required
+              disabled={editingTicketType.soldOut}
               error={error.maxAvailable}
               max={
                 maxAvailableLeftReal >= Number.MAX_SAFE_INTEGER
@@ -574,6 +576,28 @@ export default function TicketTypeModal({
                   />
                 </div>
 
+                {action === 'EDIT' && (
+                  <div className='flex w-full items-center'>
+                    <label
+                      htmlFor='soldOut'
+                      className='w-full cursor-pointer pl-1 text-sm font-medium leading-none text-accent'
+                    >
+                      ¿Marcar como agotado? (Al guardar, el cupo queda en los
+                      tickets ya vendidos)
+                    </label>
+                    <InputWithLabel
+                      id='soldOut'
+                      type='checkbox'
+                      className='w-16 shrink-0 [&>input]:w-6 items-center'
+                      name='soldOut'
+                      checked={editingTicketType.soldOut ?? false}
+                      onChange={(e) => {
+                        handleInputChange('soldOut', e.target.checked);
+                      }}
+                    />
+                  </div>
+                )}
+
                 <InputWithLabel
                   id='maxPerPurchase'
                   name='maxPerPurchase'
@@ -671,11 +695,18 @@ export default function TicketTypeModal({
               ) : (
                 <>, y no tiene límite de ingreso</>
               )}
-              {`. Solo se
-              pueden vender `}
-              <b>{editingTicketType.maxAvailable}</b>
-              {` tickets de
-              este tipo, y por compra solamente se pueden emitir `}
+              {editingTicketType.soldOut ? (
+                <>
+                  . Queda <b>agotado</b> al guardar
+                </>
+              ) : (
+                <>
+                  {`. Solo se pueden vender `}
+                  <b>{editingTicketType.maxAvailable}</b>
+                  {` tickets de este tipo`}
+                </>
+              )}
+              {`, y por compra solamente se pueden emitir `}
               <b>{editingTicketType.maxPerPurchase}</b>.
             </p>
             {action === 'CREATE' ? (

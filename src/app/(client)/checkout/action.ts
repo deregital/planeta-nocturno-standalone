@@ -43,10 +43,7 @@ import { ticketAccessCookie } from '@/server/security/ticket-access';
 import { startPayment } from '@/server/payments/methods';
 import { getPaymentProvider } from '@/server/payments/registry';
 import { trpc } from '@/server/trpc/server';
-import {
-  INVITATION_ALREADY_USED_MESSAGE,
-  INVITATION_COOKIE,
-} from '@/server/utils/constants';
+import { INVITATION_COOKIE } from '@/server/utils/constants';
 
 export type PurchaseActionState = {
   ticketsInput: CreateManyTicket[];
@@ -59,7 +56,7 @@ export type PurchaseActionState = {
 
 // La reserva vence a los 10 minutos sin enviar los datos.
 const RESERVATION_EXPIRED_MESSAGE =
-  'Tu reserva ya no está activa: pasaron más de 10 minutos. Volvé a abrir el link o elegí tus entradas de nuevo.';
+  'Tu reserva ya no está activa: pasaron más de 10 minutos. Volvé a abrir el link o elegí tus tickets de nuevo.';
 
 export const handlePurchase = async (
   prevState: PurchaseActionState,
@@ -327,25 +324,18 @@ export const handlePurchase = async (
     );
 
     // Link de invitación: el código se lo queda el primero que le da a Adquirir,
-    // aunque otra persona lo haya abierto después.
+    // aunque otra persona lo haya abierto después. createMany lo reclama en la
+    // misma transacción en la que emite (CONFLICT si ya se usó).
     const [invitationGroupId, invitationCode] =
       (await cookies()).get(INVITATION_COOKIE)?.value.split(':') ?? [];
-    if (invitationCode && invitationGroupId === ticketGroupId) {
-      const claim = await trpc.ticketGroup.claimInvitation({
-        ticketGroupId,
-        code: invitationCode,
-      });
-      if (claim.status === 'expired') return reservationExpired();
-      if (claim.status === 'already_used') {
-        return {
-          ticketsInput: prevState.ticketsInput,
-          errors: [INVITATION_ALREADY_USED_MESSAGE],
-          formData: formDataRecord,
-        };
-      }
-    }
 
-    await trpc.emittedTickets.createMany(entradas);
+    await trpc.emittedTickets.createMany({
+      tickets: entradas,
+      invitationCode:
+        invitationCode && invitationGroupId === ticketGroupId
+          ? invitationCode
+          : undefined,
+    });
 
     // Actualizar el organizador asociado al ticketGroup solo si hay un código válido
     if (invitedBy !== '') {

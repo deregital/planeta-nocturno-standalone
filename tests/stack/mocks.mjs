@@ -6,6 +6,8 @@
 //     mail.mock.test             → bandeja de entrada (mails capturados)
 //     *.talo.com.ar              → API de Talo (pagos con CVU y faucet)
 //     talo.mock.test             → pantalla de "Conectar con Talo" (OAuth de partner)
+//     *.paypal.com               → API de PayPal (órdenes, cobro y avisos)
+//     paypal.mock.test           → pantalla de PayPal donde el comprador aprueba
 //     *.amazonaws.com            → S3 falso (subidas firmadas e imágenes)
 // - HTTP en 127.0.0.1:55801 para el servidor (preload.mjs y RESEND_BASE_URL).
 import { createHmac, randomUUID } from 'node:crypto';
@@ -646,6 +648,184 @@ async function handleTaloApi(req, res) {
   return sendJson(res, 404, { message: 'talo mock: ' + req.method + ' ' + pathname + ' no soportado' });
 }
 
+// ── PayPal ───────────────────────────────────────────────────────────────────
+// Como el sandbox de PayPal (REST v2): token con las credenciales de
+// PAYPAL_CLIENT_ID/SECRET, órdenes que el comprador aprueba en
+// paypal.mock.test y que la plataforma cobra (capture), y avisos (webhooks)
+// registrados por la plataforma. Todo en memoria.
+const PAYPAL_CLIENT_ID = process.env.PAYPAL_CLIENT_ID;
+const PAYPAL_CLIENT_SECRET = process.env.PAYPAL_CLIENT_SECRET;
+const paypalTokens = new Set();
+const paypalOrders = new Map();
+const paypalRequests = new Map();
+const paypalWebhooks = new Map();
+
+const paypalError = (res, status, name, issue, description) =>
+  sendJson(res, status, { name, message: description, details: [{ issue, description }] });
+
+function paypalView(order) {
+  return {
+    id: order.id,
+    status: order.status,
+    purchase_units: order.purchase_units,
+    links: [{ rel: 'payer-action', href: `https://paypal.mock.test/checkoutnow?token=${order.id}` }],
+  };
+}
+
+async function sendPayPalWebhook(eventType, resource) {
+  const results = [];
+  for (const hook of paypalWebhooks.values()) {
+    const target = new URL(hook.url);
+    const body = JSON.stringify({ id: `WH-${randomUUID()}`, event_type: eventType, resource });
+    const result = await new Promise((resolve) => {
+      const request = http.request(
+        {
+          host: '127.0.0.1',
+          port: NEXT_PORT,
+          method: 'POST',
+          path: target.pathname,
+          headers: {
+            host: target.host,
+            'x-forwarded-host': target.host,
+            'x-forwarded-proto': 'https',
+            'content-type': 'application/json',
+          },
+        },
+        async (response) => resolve({ status: response.statusCode, body: (await readBody(response)).toString().slice(0, 500) }),
+      );
+      request.on('error', (error) => resolve({ status: 0, body: error.message }));
+      request.end(body);
+    });
+    log('paypal webhook sent', { eventType, ...result });
+    results.push(result);
+  }
+  return results;
+}
+
+async function handlePayPalUi(req, res) {
+  const url = new URL(req.url, 'https://paypal.mock.test');
+  const order = paypalOrders.get(url.searchParams.get('token'));
+  const html = (body) => send(res, 200, page('PayPal (simulado)', body), { 'content-type': 'text/html; charset=utf-8' });
+  if (url.pathname !== '/checkoutnow') return html('<h1>Página inexistente</h1>');
+  if (!order) return html('<h1>Orden inexistente</h1>');
+  const unit = order.purchase_units[0];
+  if (req.method === 'GET') {
+    return html(`<h1>PayPal <small class="muted">(simulado)</small></h1>
+<div class="box"><p>${escapeHtml(unit.description)}</p><p><b>Total: US$ ${escapeHtml(unit.amount.value)}</b></p></div>
+<form method="post" action="/checkoutnow?token=${encodeURIComponent(order.id)}">
+<button name="action" value="approve">Aprobar y volver</button><br>
+<button name="action" value="approve-webhook">Aprobar sin volver (sólo aviso)</button><br>
+<button name="action" value="cancel">Cancelar y volver</button></form>`);
+  }
+  const action = new URLSearchParams((await readBody(req)).toString()).get('action');
+  log('paypal checkout action', { order: order.id, action });
+  if (action === 'cancel') {
+    const back = new URL(order.cancelUrl);
+    back.searchParams.set('token', order.id);
+    return send(res, 303, '', { location: back.toString() });
+  }
+  if (order.status === 'PAYER_ACTION_REQUIRED') order.status = 'APPROVED';
+  if (action === 'approve-webhook') {
+    const webhooks = await sendPayPalWebhook('CHECKOUT.ORDER.APPROVED', { id: order.id, status: order.status });
+    return sendJson(res, 200, { order: paypalView(order), webhooks });
+  }
+  const back = new URL(order.returnUrl);
+  back.searchParams.set('token', order.id);
+  back.searchParams.set('PayerID', 'PAYER-MOCK');
+  return send(res, 303, '', { location: back.toString() });
+}
+
+async function handlePayPalApi(req, res) {
+  const url = new URL(req.url, 'https://api-m.sandbox.paypal.com');
+  const pathname = url.pathname.replace(/\/+$/, '');
+  const raw = (await readBody(req)).toString();
+
+  if (req.method === 'POST' && pathname === '/v1/oauth2/token') {
+    const basic = Buffer.from((req.headers.authorization ?? '').replace(/^Basic /, ''), 'base64').toString();
+    if (basic !== `${PAYPAL_CLIENT_ID}:${PAYPAL_CLIENT_SECRET}`) {
+      return sendJson(res, 401, { error: 'invalid_client', error_description: 'Client Authentication failed' });
+    }
+    const token = `A21-${randomUUID()}`;
+    paypalTokens.add(token);
+    return sendJson(res, 200, { access_token: token, token_type: 'Bearer', expires_in: 32400 });
+  }
+  if (!paypalTokens.has((req.headers.authorization ?? '').replace(/^Bearer /, ''))) {
+    return sendJson(res, 401, { error: 'invalid_token', error_description: 'Token signature verification failed' });
+  }
+  const body = raw ? JSON.parse(raw) : {};
+  const requestId = req.headers['paypal-request-id'];
+  const requestKey = requestId ? `${req.method} ${pathname} ${requestId}` : null;
+  if (requestKey && paypalRequests.has(requestKey)) {
+    return sendJson(res, 200, paypalRequests.get(requestKey));
+  }
+  const remember = (status, payload) => {
+    if (requestKey && status < 300) paypalRequests.set(requestKey, payload);
+    return sendJson(res, status, payload);
+  };
+
+  if (req.method === 'POST' && pathname === '/v2/checkout/orders') {
+    const context = body.payment_source?.paypal?.experience_context ?? {};
+    const order = {
+      id: `PPO${randomUUID().replace(/-/g, '').slice(0, 14).toUpperCase()}`,
+      status: 'PAYER_ACTION_REQUIRED',
+      purchase_units: body.purchase_units,
+      returnUrl: context.return_url,
+      cancelUrl: context.cancel_url,
+    };
+    paypalOrders.set(order.id, order);
+    log('paypal order created', { id: order.id, amount: order.purchase_units[0]?.amount });
+    return remember(200, paypalView(order));
+  }
+  const orderMatch = pathname.match(/^\/v2\/checkout\/orders\/([^/]+)(\/capture)?$/);
+  if (orderMatch) {
+    const order = paypalOrders.get(decodeURIComponent(orderMatch[1]));
+    if (!order) return paypalError(res, 404, 'RESOURCE_NOT_FOUND', 'INVALID_RESOURCE_ID', 'Specified resource ID does not exist.');
+    if (req.method === 'GET' && !orderMatch[2]) return sendJson(res, 200, paypalView(order));
+    if (req.method === 'POST' && orderMatch[2]) {
+      if (order.status === 'COMPLETED') {
+        return paypalError(res, 422, 'UNPROCESSABLE_ENTITY', 'ORDER_ALREADY_CAPTURED', 'Order already captured.');
+      }
+      if (order.status !== 'APPROVED') {
+        return paypalError(res, 422, 'UNPROCESSABLE_ENTITY', 'ORDER_NOT_APPROVED', 'Payer has not yet approved the Order for payment.');
+      }
+      order.status = 'COMPLETED';
+      const capture = { id: `CAP${randomUUID().slice(0, 8)}`, status: 'COMPLETED', amount: order.purchase_units[0].amount };
+      order.purchase_units[0].payments = { captures: [capture] };
+      log('paypal order captured', { id: order.id, capture: capture.id });
+      // Como PayPal: el aviso del cobro llega aparte.
+      setTimeout(
+        () =>
+          void sendPayPalWebhook('PAYMENT.CAPTURE.COMPLETED', {
+            ...capture,
+            supplementary_data: { related_ids: { order_id: order.id } },
+          }),
+        50,
+      );
+      return remember(201, paypalView(order));
+    }
+  }
+  if (pathname === '/v1/notifications/webhooks') {
+    if (req.method === 'GET') return sendJson(res, 200, { webhooks: [...paypalWebhooks.values()] });
+    if (req.method === 'POST') {
+      if ([...paypalWebhooks.values()].some((hook) => hook.url === body.url)) {
+        return paypalError(res, 400, 'WEBHOOK_URL_ALREADY_EXISTS', 'WEBHOOK_URL_ALREADY_EXISTS', 'Webhook URL already exists.');
+      }
+      const hook = { id: `WH${randomUUID().slice(0, 8)}`, url: body.url, event_types: body.event_types };
+      paypalWebhooks.set(hook.id, hook);
+      log('paypal webhook registered', hook);
+      return sendJson(res, 201, hook);
+    }
+  }
+  const hookMatch = pathname.match(/^\/v1\/notifications\/webhooks\/([^/]+)$/);
+  if (hookMatch && req.method === 'DELETE') {
+    paypalWebhooks.delete(decodeURIComponent(hookMatch[1]));
+    return send(res, 204);
+  }
+
+  log('paypal api not mocked', { method: req.method, path: pathname });
+  return sendJson(res, 404, { message: `paypal mock: ${req.method} ${pathname} no soportado` });
+}
+
 // ── Next ─────────────────────────────────────────────────────────────────────
 function proxyToNext(req, res, host) {
   const upstream = http.request(
@@ -681,6 +861,8 @@ async function route(req, res) {
     if (host === 'api.mercadopago.com') return await handleMercadoPagoApi(req, res);
     if (host.endsWith('talo.com.ar')) return await handleTaloApi(req, res);
     if (host === 'talo.mock.test') return await handleTaloUi(req, res);
+    if (host.endsWith('paypal.com')) return await handlePayPalApi(req, res);
+    if (host === 'paypal.mock.test') return await handlePayPalUi(req, res);
     if (host === 'mercadopago.mock.test') return await handleMercadoPagoUi(req, res);
     if (host === 'mail.mock.test') return await handleMailViewer(req, res);
     if (host === 'pn.test' || host.endsWith('.pn.test')) return proxyToNext(req, res, req.headers.host);

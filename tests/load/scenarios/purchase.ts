@@ -37,11 +37,11 @@ async function purchase(
   });
   const base = (buyerSeq += 10);
   const start = performance.now();
-  await caller.emittedTickets.createMany(
-    Array.from({ length: amount }, (_, k) =>
+  await caller.emittedTickets.createMany({
+    tickets: Array.from({ length: amount }, (_, k) =>
       buyerInput(base + k, ticketTypeId, groupId, eventId),
     ),
-  );
+  });
   return { groupId, createManyMs: performance.now() - start };
 }
 

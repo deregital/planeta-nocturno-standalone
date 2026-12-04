@@ -124,6 +124,21 @@ if ! grep -q TALO_ENABLED "$RUN/env.sh"; then
   # shellcheck disable=SC1091
   source "$RUN/env.sh"
 fi
+# Las credenciales que acepta el PayPal simulado (las carga la regresión).
+if ! grep -q PAYPAL_CLIENT_ID "$RUN/env.sh"; then
+  cat >> "$RUN/env.sh" <<EOF
+export PAYPAL_CLIENT_ID=pn-stack-paypal-client
+export PAYPAL_CLIENT_SECRET=$(secret)
+EOF
+  # shellcheck disable=SC1091
+  source "$RUN/env.sh"
+fi
+# Credenciales de sandbox de PayPal: producción no las acepta, el stack sí.
+if ! grep -q PAYPAL_SANDBOX_ENABLED "$RUN/env.sh"; then
+  echo 'export PAYPAL_SANDBOX_ENABLED=true' >> "$RUN/env.sh"
+  # shellcheck disable=SC1091
+  source "$RUN/env.sh"
+fi
 
 # ── Build ────────────────────────────────────────────────────────────────────
 # En .next-stack y no en .next: si no, pisa la carpeta de un `next dev` abierto.

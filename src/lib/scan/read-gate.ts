@@ -19,7 +19,7 @@ export const SAME_CODE_WINDOW_MS = 5_000;
 export const STILL_IN_VIEW_MS = 2_000;
 
 /** Resultados después de los cuales la persona pasa: quieto no se reevalúa. */
-const LET_IN = new Set(['success', 'self-repeat']);
+const LET_IN = new Set(['success', 'self-repeat', 'contact-existing']);
 
 export type LastRead = {
   code: string;

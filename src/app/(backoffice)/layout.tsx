@@ -6,6 +6,7 @@ import TopBar from '@/components/admin/TopBar';
 import { PermissionsProvider } from '@/components/rbac/PermissionsProvider';
 import { auth } from '@/server/auth';
 import { getCurrentAccess } from '@/server/rbac/guards';
+import { getNavFlags } from '@/server/rbac/nav-flags';
 
 export default async function AdminLayout({
   children,
@@ -18,12 +19,14 @@ export default async function AdminLayout({
   if (session.user.role === 'CONTROL_ADMIN') redirect('/');
 
   const access = await getCurrentAccess();
+  const navFlags = await getNavFlags(access);
 
   return (
     <SessionProvider>
       <PermissionsProvider
         roleName={access?.accessRole?.name ?? null}
         permissions={access?.permissions ?? []}
+        navFlags={navFlags}
       >
         <div
           className='grid grid-rows-[auto_1fr] min-h-screen h-full'

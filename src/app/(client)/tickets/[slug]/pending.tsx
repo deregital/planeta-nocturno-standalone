@@ -14,6 +14,7 @@ import {
 
 import { startPaymentFor } from '@/app/(client)/tickets/[slug]/actions';
 import { OtherPaymentMethods } from '@/app/(client)/tickets/[slug]/other-payment-methods';
+import { HoldCountdown } from '@/components/checkout/HoldCountdown';
 import GoBack from '@/components/common/GoBack';
 import DotsLoader from '@/components/icons/DotsLoader';
 import { Button } from '@/components/ui/button';
@@ -35,13 +36,18 @@ function isNotFound(error: unknown) {
   );
 }
 
-/** collection_status con el que vuelve Mercado Pago; vacío si se volvió con Atrás. */
+/**
+ * Cómo volvió el comprador del proveedor (collection_status de Mercado Pago,
+ * o lo que resolvió la vuelta de PayPal); vacío si se volvió con Atrás.
+ * `expired`: la reserva venció antes del cobro y no se cobró.
+ */
 export type ReturnedPaymentStatus =
   | 'approved'
   | 'pending'
   | 'in_process'
   | 'rejected'
   | 'null'
+  | 'expired'
   | undefined;
 
 export default function TicketsPendingClient({
@@ -51,7 +57,9 @@ export default function TicketsPendingClient({
   eventSlug,
   holdExpiresAt,
   canRetryPayment,
+  provider = { method: 'MERCADO_PAGO', label: 'Mercado Pago' },
   otherPaymentMethods = [],
+  serverNow,
 }: {
   ticketGroupId: string;
   paymentUrl?: string;
@@ -59,9 +67,13 @@ export default function TicketsPendingClient({
   eventSlug?: string;
   holdExpiresAt?: string | null;
   canRetryPayment?: boolean;
+  /** El medio con el que se está pagando (el que se reintenta). */
+  provider?: { method: 'MERCADO_PAGO' | 'PAYPAL'; label: string };
   otherPaymentMethods?: ComponentProps<typeof OtherPaymentMethods>['methods'];
+  serverNow: number;
 }) {
   const router = useRouter();
+  const [holdExpired, setHoldExpired] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
   const [isRetrying, startRetry] = useTransition();
 
@@ -108,19 +120,11 @@ export default function TicketsPendingClient({
   }
 
   const eventRoute = (eventSlug ? `/event/${eventSlug}` : '/') as Route;
-  const holdUntil = holdExpiresAt
-    ? new Date(holdExpiresAt).toLocaleTimeString('es-AR', {
-        hour: '2-digit',
-        minute: '2-digit',
-        hourCycle: 'h23',
-        timeZone: 'America/Argentina/Buenos_Aires',
-      })
-    : null;
 
   const retry = () =>
     startRetry(async () => {
       setRetryError(null);
-      const result = await startPaymentFor(ticketGroupId, 'MERCADO_PAGO');
+      const result = await startPaymentFor(ticketGroupId, provider.method);
       if ('url' in result) {
         window.location.href = result.url;
       } else if ('error' in result) {
@@ -139,24 +143,36 @@ export default function TicketsPendingClient({
     title = 'Tu reserva venció';
     body = (
       <p className='text-muted-foreground'>
-        No recibimos el pago a tiempo y las entradas se liberaron. Si Mercado
-        Pago te cobró, escribinos y lo resolvemos.
+        No recibimos el pago a tiempo y los tickets se liberaron. Si{' '}
+        {provider.label} te cobró, escribinos y lo resolvemos.
+      </p>
+    );
+  } else if (paymentStatus === 'expired') {
+    waiting = false;
+    title = 'Tu reserva venció';
+    body = (
+      <p className='text-muted-foreground'>
+        La reserva venció antes de que se confirmara el pago y los tickets ya no
+        están disponibles. No te cobramos nada.
       </p>
     );
   } else if (paymentStatus === 'approved') {
     title = 'Procesando tu pago...';
     body = (
       <p className='text-muted-foreground'>
-        Mercado Pago aprobó el pago. En unos segundos aparecen tus entradas acá
-        y te llegan por mail.
+        {provider.label} aprobó el pago. En unos segundos aparecen tus tickets
+        acá y te llegan por mail.
       </p>
     );
   } else if (paymentStatus === 'pending' || paymentStatus === 'in_process') {
     title = 'Tu pago está pendiente';
     body = (
       <p className='text-muted-foreground'>
-        Mercado Pago todavía no lo acreditó (pago en efectivo o en revisión).
-        Cuando se apruebe te mandamos las entradas por mail; no hace falta que
+        {provider.label} todavía no lo acreditó (
+        {provider.method === 'MERCADO_PAGO'
+          ? 'pago en efectivo o en revisión'
+          : 'está en revisión'}
+        ). Cuando se apruebe te mandamos los tickets por mail; no hace falta que
         dejes esta página abierta.
       </p>
     );
@@ -164,23 +180,32 @@ export default function TicketsPendingClient({
     waiting = false;
     title =
       paymentStatus === 'rejected'
-        ? 'Mercado Pago rechazó el pago'
+        ? `${provider.label} rechazó el pago`
         : 'Todavía no recibimos tu pago';
     body = (
       <>
-        <p className='text-muted-foreground'>
-          {holdUntil && canRetryPayment
-            ? `Tus entradas siguen reservadas hasta las ${holdUntil} hs.`
-            : 'Si ya pagaste, en unos segundos aparecen tus entradas acá.'}
-        </p>
-        {canRetryPayment && (
+        {holdExpiresAt && canRetryPayment ? (
+          <HoldCountdown
+            expiresAt={holdExpiresAt}
+            serverNow={serverNow}
+            task='completar el pago'
+            backHref={eventRoute}
+            onExpire={() => setHoldExpired(true)}
+            className='text-left'
+          />
+        ) : (
+          <p className='text-muted-foreground'>
+            Si ya pagaste, en unos segundos aparecen tus tickets acá.
+          </p>
+        )}
+        {canRetryPayment && !holdExpired && (
           <Button
             variant='accent'
             className='w-full'
             onClick={retry}
             loading={isRetrying}
           >
-            Pagar con Mercado Pago
+            Pagar con {provider.label}
           </Button>
         )}
         {retryError && (

@@ -19,7 +19,8 @@ export type PurchasePaymentMethod =
   | 'free'
   | 'mercado_pago'
   | 'transfer'
-  | 'talo';
+  | 'talo'
+  | 'paypal';
 
 type Buyer = { distinctId?: string; sessionId?: string };
 

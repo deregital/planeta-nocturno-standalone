@@ -88,6 +88,7 @@ export function pickEventFormFields(
     emailNotification: source.emailNotification,
     ticketSlugVisibleInPdf: source.ticketSlugVisibleInPdf,
     hasSimpleInvitation: source.hasSimpleInvitation,
+    allowContactScan: source.allowContactScan,
     descriptionTitleVisible: source.descriptionTitleVisible,
   };
 }
@@ -114,5 +115,6 @@ export function pickTicketTypeFields(
     organizers: source.organizers,
     // Sin el slug, el server lo regenera a partir del nombre.
     ...(source.slug !== undefined && { slug: source.slug }),
+    ...(source.soldOut && { soldOut: true }),
   };
 }

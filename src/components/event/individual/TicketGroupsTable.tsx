@@ -31,6 +31,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { formatLocalDateTime } from '@/lib/format-date';
+import { formatUsd } from '@/lib/payments/paypal-usd';
 import { formatCurrency } from '@/lib/utils';
 import { type RouterOutputs } from '@/server/routers/app';
 import { trpc } from '@/server/trpc/client';
@@ -201,6 +202,11 @@ function getPaymentMethodLabel(purchase: Purchase) {
   if (purchase.paymentMethod === 'MERCADO_PAGO') return 'Mercado Pago';
   if (purchase.paymentMethod === 'ON_SITE') return 'En el lugar';
   if (purchase.paymentMethod === 'TALO') return 'Talo';
+  if (purchase.paymentMethod === 'PAYPAL') {
+    return purchase.paypalUsd
+      ? `PayPal · ${formatUsd(Number(purchase.paypalUsd))}`
+      : 'PayPal';
+  }
   return '-';
 }
 

@@ -63,6 +63,20 @@ export const createManyTicketSchema = emittedTicketSchema
   })
   .array();
 
+export const createManyInputSchema = z.object({
+  tickets: createManyTicketSchema,
+  /**
+   * Link de invitación (cookie del checkout): createMany reclama el código en
+   * su misma transacción, así gana el primero que le da a Adquirir.
+   */
+  invitationCode: z
+    .string()
+    .trim()
+    .regex(/^[0-9A-Fa-f]{6}$/, 'El código debe ser de 6 dígitos hexadecimales')
+    .transform((code) => code.toUpperCase())
+    .optional(),
+});
+
 export const emittedBuyerTableSchema = emittedTicketSchema
   .omit({
     id: true,

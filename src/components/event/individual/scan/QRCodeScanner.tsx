@@ -54,7 +54,9 @@ type ScanFeedback =
   | 'already-scanned'
   | 'not-found'
   | 'too-early'
-  | 'expired';
+  | 'expired'
+  /** Agendar contactos: ya estaba agendado (amarillo, no es un rechazo). */
+  | 'contact-existing';
 
 /** Fuera de horario: no se registró, pero la puerta puede dejarla pasar. */
 const OUT_OF_WINDOW_FEEDBACK = new Set<ScanFeedback>(['too-early', 'expired']);
@@ -66,8 +68,11 @@ export function QRCodeScanner({
   notice,
   mode = 'off',
   getHealthExtra,
+  scanEvent,
 }: {
   onScanSuccessAction: (result: string) => Promise<ScanDisplayResult>;
+  /** Evento de PostHog por escaneo (agendar contactos usa el suyo). */
+  scanEvent?: string;
   isLoading: boolean;
   /** Sin red y sin poder decidir en el celular: la cámara no lee. */
   paused?: boolean;
@@ -77,7 +82,7 @@ export function QRCodeScanner({
   mode?: string;
   getHealthExtra?: () => Record<string, unknown>;
 }) {
-  const telemetry = useScannerTelemetry(getHealthExtra);
+  const telemetry = useScannerTelemetry(getHealthExtra, { scanEvent });
   const [feedback, setFeedback] = useState<ScanFeedback>('idle');
   const isProcessingRef = useRef(false);
   const lastReadRef = useRef<LastRead | null>(null);
@@ -209,6 +214,7 @@ export function QRCodeScanner({
             : feedback === 'self-repeat'
               ? 'bg-sky-500/60'
               : feedback === 'server-error' ||
+                  feedback === 'contact-existing' ||
                   OUT_OF_WINDOW_FEEDBACK.has(feedback)
                 ? 'bg-amber-500/70'
                 : feedback !== 'idle'
@@ -216,7 +222,9 @@ export function QRCodeScanner({
                   : ''
         }`}
       >
-        {(feedback === 'success' || feedback === 'self-repeat') && (
+        {(feedback === 'success' ||
+          feedback === 'self-repeat' ||
+          feedback === 'contact-existing') && (
           <Check className='size-32 text-white zoom-in' strokeWidth={3} />
         )}
         {OUT_OF_WINDOW_FEEDBACK.has(feedback) && (
@@ -230,6 +238,7 @@ export function QRCodeScanner({
         )}
         {feedback !== 'success' &&
           feedback !== 'self-repeat' &&
+          feedback !== 'contact-existing' &&
           feedback !== 'server-error' &&
           !OUT_OF_WINDOW_FEEDBACK.has(feedback) &&
           feedback !== 'idle' && (

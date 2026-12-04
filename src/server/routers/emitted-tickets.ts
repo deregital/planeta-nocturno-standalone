@@ -25,7 +25,7 @@ import {
 } from '@/drizzle/schema';
 import { ageFromBirthDate, dateToDateOnlyString } from '@/lib/date-only';
 import {
-  createManyTicketSchema,
+  createManyInputSchema,
   createTicketSchema,
   emittedTicketSchema,
 } from '@/server/schemas/emitted-tickets';
@@ -53,6 +53,7 @@ import {
 import { getBuyersCodeByDni } from '@/server/utils/db/utils';
 import { allocateEmittedTicketShortIds } from '@/server/utils/emittedTicketShortId';
 import { generatePdf } from '@/server/utils/ticket-template';
+import { retryTransactionOnce } from '@/server/utils/transaction-retry';
 import { scanWindowStatus } from '@/lib/scan/decision';
 import { isTicketId } from '@/lib/scan/protocol';
 import {
@@ -194,8 +195,8 @@ export const emittedTicketsRouter = router({
     }),
 
   createMany: publicProcedure
-    .input(createManyTicketSchema)
-    .mutation(async ({ ctx, input }) => {
+    .input(createManyInputSchema)
+    .mutation(async ({ ctx, input: { tickets: input, invitationCode } }) => {
       if (input.length === 0) return [];
 
       // Todas las entradas tienen que pertenecer al mismo ticketGroup: la emisión
@@ -233,172 +234,194 @@ export const emittedTicketsRouter = router({
           ticketTypeData.map((data) => [data.ticketTypeId, data]),
         );
 
-        // <TicketTypeId, Count>
-        const newTicketCounts = new Map<string, number>();
+        // Postgres deshace entera la transacción que corta por deadlock: se
+        // repite una vez antes de mostrarle el error a la persona.
+        const res = await retryTransactionOnce(() =>
+          ctx.db.transaction(async (tx) => {
+            // <TicketTypeId, Count>
+            const newTicketCounts = new Map<string, number>();
 
-        const res = await ctx.db.transaction(async (tx) => {
-          // Lock del grupo: serializa dos envíos simultáneos del mismo checkout.
-          const [group] = await tx
-            .select({
-              id: ticketGroup.id,
-              inviteCondition: event.inviteCondition,
-            })
-            .from(ticketGroup)
-            .innerJoin(event, eq(event.id, ticketGroup.eventId))
-            .where(eq(ticketGroup.id, ticketGroupId))
-            .for('update');
-          if (!group) {
-            throw new TRPCError({
-              code: 'NOT_FOUND',
-              message: 'Grupo de entradas no encontrado',
-            });
-          }
-
-          // Idempotencia: si el grupo ya emitió (reintento tras fallo de mail,
-          // doble click), devolver lo existente en vez de duplicar. Sólo a
-          // quien las emitió: otra persona con la misma reserva recibía las
-          // entradas (nombre, DNI y QR) de la primera.
-          const alreadyEmitted = await tx.query.emittedTicket.findMany({
-            where: eq(emittedTicket.ticketGroupId, ticketGroupId),
-          });
-          if (alreadyEmitted.length > 0) {
-            const sameHolder = alreadyEmitted.some(
-              (ticket) => ticket.dni.trim() === input[0].dni.trim(),
-            );
-            if (!sameHolder) {
-              throw new TRPCError({
-                code: 'CONFLICT',
-                message:
-                  'Estas entradas ya se emitieron a nombre de otra persona. Si te pasaron un link de invitación, pedí uno propio.',
-              });
-            }
-            return alreadyEmitted;
-          }
-
-          // Invitación: varias personas pueden tener el link abierto, cada una
-          // con su reserva. Sólo se emite si el código apunta a esta reserva
-          // (claimInvitation) y nadie lo usó: gana el primero que le da a Adquirir.
-          let invitationCode: string | null = null;
-          if (group.inviteCondition === 'INVITATION') {
-            const [invite] = await tx
+            // Lock del grupo: serializa dos envíos simultáneos del mismo checkout.
+            // Sólo la fila del grupo (OF): sin OF bloqueaba también la del evento
+            // y chocaba con abrir el link de invitación, que tiene el código
+            // bloqueado e inserta una reserva del mismo evento (deadlock del 24/11).
+            const [group] = await tx
               .select({
-                code: ticketXorganizer.code,
-                ticketId: ticketXorganizer.ticketId,
+                id: ticketGroup.id,
+                eventId: ticketGroup.eventId,
+                inviteCondition: event.inviteCondition,
               })
-              .from(ticketXorganizer)
-              .where(eq(ticketXorganizer.ticketGroupId, ticketGroupId))
-              .limit(1)
-              .for('update');
-            if (!invite || invite.ticketId) {
+              .from(ticketGroup)
+              .innerJoin(event, eq(event.id, ticketGroup.eventId))
+              .where(eq(ticketGroup.id, ticketGroupId))
+              .for('update', { of: ticketGroup });
+            if (!group) {
               throw new TRPCError({
-                code: 'CONFLICT',
-                message: INVITATION_ALREADY_USED_MESSAGE,
+                code: 'NOT_FOUND',
+                message: 'Grupo de entradas no encontrado',
               });
             }
-            invitationCode = invite.code;
-          }
 
-          // Emitir exactamente lo reservado: tipo y cantidad salen del grupo,
-          // no del input (si no, se paga 1 General y se emiten 6 VIP).
-          const reserved = await tx
-            .select({
-              ticketTypeId: ticketTypePerGroup.ticketTypeId,
-              amount: ticketTypePerGroup.amount,
-            })
-            .from(ticketTypePerGroup)
-            .where(eq(ticketTypePerGroup.ticketGroupId, ticketGroupId));
-
-          const reservedByType = new Map(
-            reserved.map((row) => [row.ticketTypeId, row.amount]),
-          );
-          const requestedByType = new Map<string, number>();
-          for (const ticket of input) {
-            requestedByType.set(
-              ticket.ticketTypeId,
-              (requestedByType.get(ticket.ticketTypeId) ?? 0) + 1,
-            );
-          }
-          const typesMatch =
-            reservedByType.size === requestedByType.size &&
-            [...requestedByType].every(
-              ([typeId, amount]) => reservedByType.get(typeId) === amount,
-            );
-          if (!typesMatch) {
-            throw new TRPCError({
-              code: 'BAD_REQUEST',
-              message: 'Las entradas no coinciden con la reserva del grupo',
+            // Idempotencia: si el grupo ya emitió (reintento tras fallo de mail,
+            // doble click), devolver lo existente en vez de duplicar. Sólo a
+            // quien las emitió: otra persona con la misma reserva recibía las
+            // entradas (nombre, DNI y QR) de la primera.
+            const alreadyEmitted = await tx.query.emittedTicket.findMany({
+              where: eq(emittedTicket.ticketGroupId, ticketGroupId),
             });
-          }
+            if (alreadyEmitted.length > 0) {
+              const sameHolder = alreadyEmitted.some(
+                (ticket) => ticket.dni.trim() === input[0].dni.trim(),
+              );
+              if (!sameHolder) {
+                throw new TRPCError({
+                  code: 'CONFLICT',
+                  message:
+                    'Estas entradas ya se emitieron a nombre de otra persona. Si te pasaron un link de invitación, pedí uno propio.',
+                });
+              }
+              return alreadyEmitted;
+            }
 
-          const countByEventId = new Map<string, number>();
-          for (const ticket of input) {
-            const eventId = ticket.eventId ?? '';
-            countByEventId.set(eventId, (countByEventId.get(eventId) ?? 0) + 1);
-          }
+            // Invitación: varias personas pueden tener el link abierto, cada una
+            // con su reserva, y abrirlo apunta el código a la reserva nueva. El
+            // reclamo va en esta misma transacción: se bloquea el código, se
+            // chequea que nadie lo usó y se emite; gana el primero que le da a
+            // Adquirir. Orden de locks: grupo y después código. Abrir el link
+            // bloquea el código pero nunca el grupo de otro checkout.
+            let claimedCode: string | null = null;
+            if (group.inviteCondition === 'INVITATION') {
+              const [invite] = await tx
+                .select({
+                  code: ticketXorganizer.code,
+                  ticketId: ticketXorganizer.ticketId,
+                })
+                .from(ticketXorganizer)
+                .where(
+                  invitationCode
+                    ? and(
+                        eq(ticketXorganizer.eventId, group.eventId),
+                        eq(ticketXorganizer.code, invitationCode),
+                      )
+                    : // Sin código (llamadas internas): el que apunta a este grupo.
+                      eq(ticketXorganizer.ticketGroupId, ticketGroupId),
+                )
+                .limit(1)
+                .for('update');
+              if (!invite || invite.ticketId) {
+                throw new TRPCError({
+                  code: 'CONFLICT',
+                  message: INVITATION_ALREADY_USED_MESSAGE,
+                });
+              }
+              claimedCode = invite.code;
+            }
 
-          const shortIdQueues = new Map<string, number[]>();
-          for (const [eventId, countForEvent] of countByEventId) {
-            shortIdQueues.set(
-              eventId,
-              await allocateEmittedTicketShortIds(tx, eventId, countForEvent),
+            // Emitir exactamente lo reservado: tipo y cantidad salen del grupo,
+            // no del input (si no, se paga 1 General y se emiten 6 VIP).
+            const reserved = await tx
+              .select({
+                ticketTypeId: ticketTypePerGroup.ticketTypeId,
+                amount: ticketTypePerGroup.amount,
+              })
+              .from(ticketTypePerGroup)
+              .where(eq(ticketTypePerGroup.ticketGroupId, ticketGroupId));
+
+            const reservedByType = new Map(
+              reserved.map((row) => [row.ticketTypeId, row.amount]),
             );
-          }
+            const requestedByType = new Map<string, number>();
+            for (const ticket of input) {
+              requestedByType.set(
+                ticket.ticketTypeId,
+                (requestedByType.get(ticket.ticketTypeId) ?? 0) + 1,
+              );
+            }
+            const typesMatch =
+              reservedByType.size === requestedByType.size &&
+              [...requestedByType].every(
+                ([typeId, amount]) => reservedByType.get(typeId) === amount,
+              );
+            if (!typesMatch) {
+              throw new TRPCError({
+                code: 'BAD_REQUEST',
+                message: 'Las entradas no coinciden con la reserva del grupo',
+              });
+            }
 
-          const values = input.map((ticket) => {
-            const ticketTypeData = ticketTypes.get(ticket.ticketTypeId);
-            if (!ticketTypeData) {
-              throw new Error(
-                `TicketType con ID: ${ticket.ticketTypeId} no encontrado`,
+            const countByEventId = new Map<string, number>();
+            for (const ticket of input) {
+              const eventId = ticket.eventId ?? '';
+              countByEventId.set(
+                eventId,
+                (countByEventId.get(eventId) ?? 0) + 1,
               );
             }
 
-            const currentNewCount =
-              newTicketCounts.get(ticket.ticketTypeId) || 0;
-            const nextNewCount = currentNewCount + 1;
-            newTicketCounts.set(ticket.ticketTypeId, nextNewCount);
-
-            const totalCount = ticketTypeData.existingCount + nextNewCount;
-            const slug = generateSlug(`${ticketTypeData.name} ${totalCount}`);
-            const eventId = ticket.eventId ?? '';
-            const queue = shortIdQueues.get(eventId);
-            const shortId = queue?.shift();
-            if (shortId === undefined) {
-              throw new Error(
-                `No se pudo asignar shortId para eventId: ${eventId}`,
+            const shortIdQueues = new Map<string, number[]>();
+            for (const [eventId, countForEvent] of countByEventId) {
+              shortIdQueues.set(
+                eventId,
+                await allocateEmittedTicketShortIds(tx, eventId, countForEvent),
               );
             }
 
-            return {
-              ...ticket,
-              birthDate: dateToDateOnlyString(ticket.birthDate),
-              slug,
-              eventId,
-              shortId,
-            };
-          });
+            const values = input.map((ticket) => {
+              const ticketTypeData = ticketTypes.get(ticket.ticketTypeId);
+              if (!ticketTypeData) {
+                throw new Error(
+                  `TicketType con ID: ${ticket.ticketTypeId} no encontrado`,
+                );
+              }
 
-          const inserted = await tx
-            .insert(emittedTicket)
-            .values(values)
-            .returning();
+              const currentNewCount =
+                newTicketCounts.get(ticket.ticketTypeId) || 0;
+              const nextNewCount = currentNewCount + 1;
+              newTicketCounts.set(ticket.ticketTypeId, nextNewCount);
 
-          if (!inserted) throw 'Error al crear ticket/s';
+              const totalCount = ticketTypeData.existingCount + nextNewCount;
+              const slug = generateSlug(`${ticketTypeData.name} ${totalCount}`);
+              const eventId = ticket.eventId ?? '';
+              const queue = shortIdQueues.get(eventId);
+              const shortId = queue?.shift();
+              if (shortId === undefined) {
+                throw new Error(
+                  `No se pudo asignar shortId para eventId: ${eventId}`,
+                );
+              }
 
-          // El código queda usado por esta entrada.
-          if (invitationCode) {
-            await tx
-              .update(ticketXorganizer)
-              .set({ ticketId: inserted[0].id })
-              .where(
-                and(
-                  eq(ticketXorganizer.ticketGroupId, ticketGroupId),
-                  eq(ticketXorganizer.code, invitationCode),
-                ),
-              );
-          }
+              return {
+                ...ticket,
+                birthDate: dateToDateOnlyString(ticket.birthDate),
+                slug,
+                eventId,
+                shortId,
+              };
+            });
 
-          return inserted;
-        });
+            const inserted = await tx
+              .insert(emittedTicket)
+              .values(values)
+              .returning();
+
+            if (!inserted) throw 'Error al crear ticket/s';
+
+            // El código queda usado por esta entrada y apuntando a esta reserva.
+            if (claimedCode) {
+              await tx
+                .update(ticketXorganizer)
+                .set({ ticketGroupId, ticketId: inserted[0].id })
+                .where(
+                  and(
+                    eq(ticketXorganizer.eventId, group.eventId),
+                    eq(ticketXorganizer.code, claimedCode),
+                  ),
+                );
+            }
+
+            return inserted;
+          }),
+        );
 
         return res;
       } catch (error) {
