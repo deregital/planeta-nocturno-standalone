@@ -7,6 +7,12 @@ import { formatInTimeZone } from 'date-fns-tz';
 import { es } from 'date-fns/locale';
 
 import { getColorsAsHex } from '@/lib/get-colors';
+import { logger } from '@/server/observability/logger';
+import { ticketPdfTemplateSchema } from '@/server/schemas/ticket-pdf-template';
+import {
+  generateCustomTicketPdf,
+  loadTicketBackground,
+} from '@/server/utils/custom-ticket-pdf';
 import {
   encryptString,
   getDMSansFonts,
@@ -554,6 +560,11 @@ interface GenerateTicketProps {
   invitedBy: string | null;
   slug: string;
   ticketSlugVisibleInPdf: boolean;
+  /**
+   * `event.ticketPdfTemplate`: obligatorio (aunque sea null) para que ningún
+   * lugar que genera entradas se olvide del diseño propio del evento.
+   */
+  pdfTemplate: unknown;
 }
 
 function formatTicketStartingDateLabel(startingDate: string): string {
@@ -592,9 +603,23 @@ export function resolveTicketStartingDate(
 export async function generatePdf(
   ticket: GenerateTicketProps,
   instance: ResolvedInstance,
+  deps: { loadBackground?: (key: string) => Promise<Uint8Array> } = {},
 ) {
   if (!ticket) {
     throw new Error('Ticket no encontrado');
+  }
+
+  const normalizedDni = Number.isNaN(Number(ticket.dni))
+    ? ticket.dni
+    : Number(ticket.dni).toLocaleString('es-ES');
+
+  const custom = await generateEventTicketPdf(
+    ticket,
+    normalizedDni,
+    deps.loadBackground ?? loadTicketBackground,
+  );
+  if (custom) {
+    return new Blob([custom as BlobPart], { type: 'application/pdf' });
   }
 
   const resolvedStartingDate = resolveTicketStartingDate(
@@ -608,10 +633,6 @@ export async function generatePdf(
   const eventLocationLabel = ticket.eventLocation.trim() || ' ';
 
   const { fontBold, fontSemiBold, fontLight } = await getDMSansFonts();
-
-  const normalizedDni = Number.isNaN(Number(ticket.dni))
-    ? ticket.dni
-    : Number(ticket.dni).toLocaleString('es-ES');
 
   const [firstWord, ...rest] = instance.name.split(' ');
   const template = await generateTicketTemplate(
@@ -679,4 +700,45 @@ export async function generatePdf(
   });
 
   return blob;
+}
+
+/**
+ * La entrada con el diseño propio del evento, o null para usar la de siempre.
+ * Si el fondo no se puede bajar o la plantilla está mal, la entrada sale igual
+ * con el diseño de siempre (el QR es el mismo) y queda el error en los logs.
+ */
+async function generateEventTicketPdf(
+  ticket: GenerateTicketProps,
+  normalizedDni: string,
+  loadBackground: (key: string) => Promise<Uint8Array>,
+): Promise<Uint8Array | null> {
+  if (ticket.pdfTemplate === null || ticket.pdfTemplate === undefined) {
+    return null;
+  }
+
+  const parsed = ticketPdfTemplateSchema.safeParse(ticket.pdfTemplate);
+  if (!parsed.success) {
+    logger.error('Invalid event ticket PDF template', {
+      ticketId: ticket.id,
+      issues: parsed.error.issues,
+    });
+    return null;
+  }
+
+  try {
+    const background = await loadBackground(parsed.data.backgroundKey);
+    return await generateCustomTicketPdf(parsed.data, background, {
+      id: ticket.id,
+      fullName: ticket.fullName,
+      dni: normalizedDni,
+      ticketType: ticket.ticketType,
+    });
+  } catch (error) {
+    logger.error('Custom ticket PDF failed, using the default design', {
+      ticketId: ticket.id,
+      backgroundKey: parsed.data.backgroundKey,
+      error,
+    });
+    return null;
+  }
 }

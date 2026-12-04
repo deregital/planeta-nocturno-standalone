@@ -25,6 +25,7 @@ carpeta pisó `.next`). Si el golden path pide más códigos de invitación:
 | `environment.test.mjs`          | `test:environment`         | Variables de entorno de single y multi-tenant                              |
 | `guide-videos.test.mjs`         | `test:guide-videos`        | Qué video de ayuda corresponde a cada pantalla                             |
 | `user-import-roundtrip.test.ts` | `test:user-import`         | Exportar e importar usuarios sin perder datos                              |
+| `ticket-pdf.test.ts`            | `test:ticket-pdf`          | Entrada con diseño propio del evento; sin fondo, sale la de siempre        |
 
 **Con el stack simulado** ([stack/](stack/README.md): la app real compilada, con Postgres
 en Docker y Mercado Pago, mails, S3 y Neon simulados; nada sale a servicios reales):

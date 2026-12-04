@@ -317,6 +317,7 @@ export async function generateTicketGroupPdfs(
           name: true,
           startingDate: true,
           ticketSlugVisibleInPdf: true,
+          ticketPdfTemplate: true,
         },
         with: { location: { columns: { address: true } } },
       },
@@ -353,6 +354,7 @@ export async function generateTicketGroupPdfs(
           invitedBy: group.user?.fullName ?? '-',
           slug: ticket.slug,
           ticketSlugVisibleInPdf: group.event.ticketSlugVisibleInPdf,
+          pdfTemplate: group.event.ticketPdfTemplate,
         },
         instance,
       );

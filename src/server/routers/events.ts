@@ -1282,6 +1282,8 @@ export const eventsRouter = router({
                       ticketType: organizerEmittedTicket.ticketType.name,
                       ticketSlugVisibleInPdf:
                         organizerEmittedTicket.event.ticketSlugVisibleInPdf,
+                      pdfTemplate:
+                        organizerEmittedTicket.event.ticketPdfTemplate,
                     },
                     ctx.instance,
                   );
@@ -1846,6 +1848,7 @@ export const eventsRouter = router({
                         eventLocation: eventLocation?.address ?? '-',
                         ticketSlugVisibleInPdf:
                           eventUpdated.ticketSlugVisibleInPdf,
+                        pdfTemplate: eventUpdated.ticketPdfTemplate,
                       },
                       ctx.instance,
                     );
@@ -1930,6 +1933,7 @@ export const eventsRouter = router({
                             name: true,
                             startingDate: true,
                             ticketSlugVisibleInPdf: true,
+                            ticketPdfTemplate: true,
                           },
                           with: {
                             location: true,
@@ -1959,6 +1963,8 @@ export const eventsRouter = router({
                         ticketSlugVisibleInPdf:
                           organizerEmittedTicketFull.event
                             .ticketSlugVisibleInPdf,
+                        pdfTemplate:
+                          organizerEmittedTicketFull.event.ticketPdfTemplate,
                       },
                       ctx.instance,
                     );
