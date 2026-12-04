@@ -13,7 +13,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { TRPCError } from '@trpc/server';
-import { Pool } from 'pg';
+import { Client, Pool } from 'pg';
 
 import { createDb, type Db } from '@/drizzle';
 
@@ -35,6 +35,7 @@ import {
   setTransferAlias,
 } from '@/server/services/paymentSettings';
 import { markGroupPaid } from '@/server/services/ticketGroup';
+import { applyChiefOrganizerInvitationDistribution } from '@/server/utils/chief-organizer-invitation-distribution';
 import { createCallerFactory } from '@/server/trpc';
 import { encryptString } from '@/server/utils/utils';
 
@@ -284,7 +285,7 @@ async function main() {
       const general = type('fiesta-paga', 'General');
       const group = await reserve('fiesta-paga', 'General');
       const ticket = buyer(general.id, group, e.id);
-      await anon.emittedTickets.createMany([ticket]);
+      await anon.emittedTickets.createMany({ tickets: [ticket] });
       await raw.query(
         `UPDATE "ticketGroup" SET "paymentMethod" = 'MERCADO_PAGO' WHERE id = $1`,
         [group],
@@ -324,7 +325,7 @@ async function main() {
       const general = type('fiesta-paga', 'General');
       const group = await reserve('fiesta-paga', 'General');
       const ticket = buyer(general.id, group, e.id);
-      await anon.emittedTickets.createMany([ticket]);
+      await anon.emittedTickets.createMany({ tickets: [ticket] });
       await raw.query(
         `UPDATE "ticketGroup" SET "paymentMethod" = 'MERCADO_PAGO' WHERE id = $1`,
         [group],
@@ -352,9 +353,11 @@ async function main() {
     async () => {
       const e = event('ultimas-entradas');
       const group = await reserve('ultimas-entradas', 'Anticipada');
-      await anon.emittedTickets.createMany([
-        buyer(type('ultimas-entradas', 'Anticipada').id, group, e.id),
-      ]);
+      await anon.emittedTickets.createMany({
+        tickets: [
+          buyer(type('ultimas-entradas', 'Anticipada').id, group, e.id),
+        ],
+      });
       const initPoint = await anon.mercadoPago.createPreference({
         ticketGroupId: group,
       });
@@ -392,9 +395,9 @@ async function main() {
 
         const e = event('fiesta-paga');
         const group = await reserve('fiesta-paga', 'General');
-        await anon.emittedTickets.createMany([
-          buyer(type('fiesta-paga', 'General').id, group, e.id),
-        ]);
+        await anon.emittedTickets.createMany({
+          tickets: [buyer(type('fiesta-paga', 'General').id, group, e.id)],
+        });
         const methodOf = async () =>
           (
             await raw.query<{ m: string | null }>(
@@ -567,7 +570,7 @@ async function main() {
         const e = event('fiesta-paga');
         const group = await reserve('fiesta-paga', 'General');
         const ticket = buyer(type('fiesta-paga', 'General').id, group, e.id);
-        await anon.emittedTickets.createMany([ticket]);
+        await anon.emittedTickets.createMany({ tickets: [ticket] });
 
         const start = await anon.payments.start({
           ticketGroupId: group,
@@ -702,7 +705,7 @@ async function main() {
       const buy = async () => {
         const group = await reserve('fiesta-paga', 'General');
         const ticket = buyer(type('fiesta-paga', 'General').id, group, e.id);
-        await anon.emittedTickets.createMany([ticket]);
+        await anon.emittedTickets.createMany({ tickets: [ticket] });
         const start = await anon.payments.start({
           ticketGroupId: group,
           method: 'TALO',
@@ -919,6 +922,212 @@ async function main() {
   );
 
   await check(
+    'PAYPAL',
+    'PayPal: credenciales, cotización manual, cobro al volver o por aviso, y una orden vieja no se cobra',
+    async () => {
+      const host = new URL(instance.publicUrl).host;
+      const asPlatform = {
+        host,
+        'x-forwarded-host': host,
+        'x-forwarded-proto': 'https',
+      };
+      const offered = async () =>
+        (await anon.payments.checkoutOptions()).find(
+          (o) => o.method === 'PAYPAL',
+        );
+      const statusOf = async (id: string) =>
+        (
+          await raw.query<{ status: string; details: { usd?: string } | null }>(
+            'SELECT status, "paymentDetails" AS details FROM "ticketGroup" WHERE id = $1',
+            [id],
+          )
+        ).rows[0];
+
+      const before = await admin.payments.paypalSettings();
+      assert(before.clientId === null, 'ya había una cuenta de PayPal');
+      assert(before.sandboxEnabled, 'el stack no habilita el sandbox');
+
+      // Producción (sin PAYPAL_SANDBOX_ENABLED) sólo acepta credenciales Live.
+      process.env.PAYPAL_SANDBOX_ENABLED = 'false';
+      try {
+        await rejects(
+          admin.payments.savePayPalCredentials({
+            clientId: process.env.PAYPAL_CLIENT_ID!,
+            clientSecret: process.env.PAYPAL_CLIENT_SECRET!,
+            sandbox: true,
+          }),
+          'BAD_REQUEST',
+        );
+        assert(
+          !(await admin.payments.paypalSettings()).sandboxEnabled,
+          'muestra el switch de sandbox en producción',
+        );
+      } finally {
+        process.env.PAYPAL_SANDBOX_ENABLED = 'true';
+      }
+
+      await rejects(
+        admin.payments.savePayPalCredentials({
+          clientId: process.env.PAYPAL_CLIENT_ID!,
+          clientSecret: 'secret-que-no-es-el-de-la-app',
+          sandbox: true,
+        }),
+        'BAD_REQUEST',
+      );
+      const saved = await admin.payments.savePayPalCredentials({
+        clientId: process.env.PAYPAL_CLIENT_ID!,
+        clientSecret: process.env.PAYPAL_CLIENT_SECRET!,
+        sandbox: true,
+      });
+      assert(saved.webhook, 'no registró el aviso en PayPal');
+
+      try {
+        // Sin cotización no se puede cobrar en dólares: no se ofrece.
+        assert(!(await offered()), 'ofrece PayPal sin cotización');
+        await admin.payments.setPayPalUsdRate({ usdRate: 1000 });
+        assert(
+          (await offered())?.usdRate === 1000,
+          'no ofrece PayPal con la cotización',
+        );
+
+        // Guardar de nuevo sin el secret (misma app) lo conserva.
+        await admin.payments.savePayPalCredentials({
+          clientId: process.env.PAYPAL_CLIENT_ID!,
+          clientSecret: null,
+          sandbox: true,
+        });
+
+        const e = event('fiesta-paga');
+        const startPayPal = async () => {
+          const group = await reserve('fiesta-paga', 'General');
+          const ticket = buyer(type('fiesta-paga', 'General').id, group, e.id);
+          await anon.emittedTickets.createMany({ tickets: [ticket] });
+          const start = await anon.payments.start({
+            ticketGroupId: group,
+            method: 'PAYPAL',
+          });
+          assert(start.type === 'redirect', 'PayPal no lleva a pagar');
+          return {
+            group,
+            ticket,
+            url: start.type === 'redirect' ? start.url : '',
+          };
+        };
+        const approve = (url: string, action: 'approve' | 'approve-webhook') =>
+          fetch(url, {
+            method: 'POST',
+            headers: { 'content-type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({ action }).toString(),
+            redirect: 'manual',
+          });
+        const returnFrom = async (approved: Response) => {
+          const back = new URL(approved.headers.get('location')!);
+          const response = await fetch(
+            `${NEXT}${back.pathname}${back.search}`,
+            {
+              headers: asPlatform,
+              redirect: 'manual',
+            },
+          );
+          return {
+            status: response.status,
+            location: new URL(
+              response.headers.get('location') ?? 'about:blank',
+            ),
+          };
+        };
+
+        // Vuelve de PayPal: se cobra en dólares y se entregan los tickets.
+        const a = await startPayPal();
+        const {
+          rows: [{ total }],
+        } = await raw.query<{ total: string }>(
+          'SELECT "totalAmount" AS total FROM "ticketGroup" WHERE id = $1',
+          [a.group],
+        );
+        const expectedUsd = (
+          Math.ceil((Number(total) * 100) / 1000) / 100
+        ).toFixed(2);
+        assert(
+          (await statusOf(a.group))?.details?.usd === expectedUsd,
+          `cobra ${(await statusOf(a.group))?.details?.usd} y no ${expectedUsd}`,
+        );
+        const back = await returnFrom(await approve(a.url, 'approve'));
+        assert(
+          back.status === 303 &&
+            back.location.pathname === `/tickets/${a.group}` &&
+            back.location.searchParams.get('paypal') === 'paid',
+          `la vuelta va a ${back.status} ${back.location}`,
+        );
+        assert(
+          (await statusOf(a.group))?.status === 'PAID',
+          'no quedó pagada al volver',
+        );
+        // El aviso del cobro llega después y no vuelve a mandar los tickets.
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        assert(
+          mailsTo(a.ticket.mail) === 1,
+          `mandó ${mailsTo(a.ticket.mail)} mails`,
+        );
+
+        // Aprueba y cierra PayPal sin volver: lo cobra el aviso.
+        const b = await startPayPal();
+        const viaWebhook = await (
+          await approve(b.url, 'approve-webhook')
+        ).json();
+        assert(
+          viaWebhook.webhooks?.[0]?.status === 200,
+          `aviso: ${JSON.stringify(viaWebhook.webhooks)}`,
+        );
+        assert(
+          (await statusOf(b.group))?.status === 'PAID',
+          'el aviso no cobró la compra',
+        );
+
+        // Reintenta con otra orden: aprobar la vieja no cobra nada.
+        const c = await startPayPal();
+        const retry = await anon.payments.start({
+          ticketGroupId: c.group,
+          method: 'PAYPAL',
+        });
+        assert(
+          retry.type === 'redirect' && retry.url !== c.url,
+          'el reintento no creó otra orden',
+        );
+        const stale = await returnFrom(await approve(c.url, 'approve'));
+        assert(
+          stale.location.searchParams.get('paypal') === 'expired',
+          `orden vieja: ${stale.location}`,
+        );
+        assert(
+          (await statusOf(c.group))?.status === 'BOOKED',
+          'cobró una orden vieja',
+        );
+
+        // Un aviso de una orden que PayPal no conoce no rompe nada.
+        const unknown = await fetch(`${NEXT}/api/payments/paypal`, {
+          method: 'POST',
+          headers: { ...asPlatform, 'content-type': 'application/json' },
+          body: JSON.stringify({
+            event_type: 'CHECKOUT.ORDER.APPROVED',
+            resource: { id: 'PPO-DESCONOCIDA' },
+          }),
+        });
+        assert(unknown.status === 200, `aviso desconocido: ${unknown.status}`);
+
+        for (const group of [a, b, c]) {
+          await raw.query('DELETE FROM "ticketGroup" WHERE id = $1', [
+            group.group,
+          ]);
+        }
+      } finally {
+        await admin.payments.removePayPal();
+      }
+      assert(!(await offered()), 'PayPal sigue ofrecido sin credenciales');
+    },
+  );
+
+  await check(
     'BLOQUEO',
     'oculto se entra por link; bloqueado no entra nadie del público',
     async () => {
@@ -953,9 +1162,9 @@ async function main() {
         await rejects(reserve('fiesta-paga', 'General'), 'BAD_REQUEST');
         // La reserva hecha antes de bloquear no se completa.
         await rejects(
-          anon.emittedTickets.createMany([
-            buyer(type('fiesta-paga', 'General').id, pending, e.id),
-          ]),
+          anon.emittedTickets.createMany({
+            tickets: [buyer(type('fiesta-paga', 'General').id, pending, e.id)],
+          }),
           'BAD_REQUEST',
         );
         await rejects(
@@ -1048,34 +1257,27 @@ async function main() {
         'abrir el link en otro navegador le sacó la reserva a A',
       );
 
-      // A abrió primero y B después, pero A le da a Adquirir primero: gana A.
+      // A abrió primero y B después (el código apunta a B), pero A le da a
+      // Adquirir primero: createMany reclama el código y gana A.
       const invitation = type('egresados', 'Invitación');
-      const claimA = await anon.ticketGroup.claimInvitation({
-        ticketGroupId: a.ticketGroupId,
-        code,
-      });
-      assert(claimA.status === 'ok', `reclamo de A: ${claimA.status}`);
       const holder = buyer(invitation.id, a.ticketGroupId, e.id);
-      await anon.emittedTickets.createMany([holder]);
-
-      const claimB = await anon.ticketGroup.claimInvitation({
-        ticketGroupId: b.ticketGroupId,
-        code,
+      await anon.emittedTickets.createMany({
+        tickets: [holder],
+        invitationCode: code,
       });
-      assert(
-        claimB.status === 'already_used',
-        `reclamo de B después de A: ${claimB.status}`,
-      );
+
       await rejects(
-        anon.emittedTickets.createMany([
-          buyer(invitation.id, b.ticketGroupId, e.id),
-        ]),
+        anon.emittedTickets.createMany({
+          tickets: [buyer(invitation.id, b.ticketGroupId, e.id)],
+          invitationCode: code,
+        }),
         'CONFLICT',
       );
       await rejects(
-        anon.emittedTickets.createMany([
-          buyer(invitation.id, a.ticketGroupId, e.id),
-        ]),
+        anon.emittedTickets.createMany({
+          tickets: [buyer(invitation.id, a.ticketGroupId, e.id)],
+          invitationCode: code,
+        }),
         'CONFLICT',
       );
       const c = await anon.ticketGroup.redeemInvitation({
@@ -1086,10 +1288,93 @@ async function main() {
         c.status === 'already_used',
         `canje después de usado: ${c.status}`,
       );
-      const same = await anon.emittedTickets.createMany([holder]);
+      const same = await anon.emittedTickets.createMany({
+        tickets: [holder],
+        invitationCode: code,
+      });
       assert(
         same.length === 1,
         'el reintento de quien la emitió no devolvió su entrada',
+      );
+    },
+  );
+
+  await check(
+    'RCA-24/11',
+    'abrir el link mientras otro navegador emite con el mismo código no traba la compra',
+    async () => {
+      const e = event('egresados');
+      const invitation = type('egresados', 'Invitación');
+      const {
+        rows: [{ code }],
+      } = await raw.query<{ code: string }>(
+        `SELECT code FROM "ticketXOrganizer" WHERE "eventId" = $1 AND "ticketId" IS NULL ORDER BY "shortId" LIMIT 1`,
+        [e.id],
+      );
+      const guest = await anon.ticketGroup.redeemInvitation({
+        eventId: e.id,
+        code,
+      });
+      assert(guest.status === 'ok', `canje: ${guest.status}`);
+
+      // Otra conexión hace lo que redeemInvitationCode: bloquea el código...
+      const opener = await raw.connect();
+      let insertError: unknown = null;
+      try {
+        await opener.query('BEGIN');
+        // Menos que deadlock_timeout (1 s): si el INSERT de abajo espera un
+        // lock, falla acá antes de que Postgres corte la compra y el reintento
+        // de createMany lo tape.
+        await opener.query(`SET LOCAL lock_timeout = '300ms'`);
+        await opener.query(
+          `SELECT code FROM "ticketXOrganizer" WHERE "eventId" = $1 AND code = $2 FOR UPDATE`,
+          [e.id, code],
+        );
+        const {
+          rows: [{ pid: openerPid }],
+        } = await opener.query<{ pid: number }>(
+          'SELECT pg_backend_pid() AS pid',
+        );
+
+        // ...mientras la invitada le da a Adquirir: bloquea su grupo y espera el código.
+        const purchase = anon.emittedTickets.createMany({
+          tickets: [buyer(invitation.id, guest.ticketGroupId, e.id)],
+          invitationCode: code,
+        });
+        purchase.catch(() => {});
+        let waiting = false;
+        for (let i = 0; i < 50 && !waiting; i++) {
+          const { rows } = await raw.query<{ n: number }>(
+            `SELECT count(*)::int AS n FROM pg_stat_activity
+              WHERE datname = current_database() AND pid <> $1
+                AND wait_event_type = 'Lock' AND query ILIKE '%ticketXOrganizer%'`,
+            [openerPid],
+          );
+          waiting = rows[0].n > 0;
+          if (!waiting) await new Promise((r) => setTimeout(r, 100));
+        }
+        assert(waiting, 'la compra no quedó esperando el código');
+
+        // ...y con el código tomado inserta una reserva del mismo evento. Con el
+        // lock del evento en el checkout, esto cerraba el ciclo (40P01).
+        try {
+          await opener.query(
+            `INSERT INTO "ticketGroup" (event_id, status, "amountTickets") VALUES ($1, 'BOOKED', 1)`,
+            [e.id],
+          );
+        } catch (error) {
+          insertError = error;
+        }
+        await opener.query('ROLLBACK');
+
+        const tickets = await purchase;
+        assert(tickets.length === 1, 'la compra no emitió la entrada');
+      } finally {
+        opener.release();
+      }
+      assert(
+        !insertError,
+        `abrir el link chocó con la compra: ${insertError instanceof Error ? insertError.message : String(insertError)}`,
       );
     },
   );
@@ -1268,9 +1553,9 @@ async function main() {
     async () => {
       const later = event('mas-tarde');
       const group = await reserve('mas-tarde', 'General');
-      const [ticket] = await anon.emittedTickets.createMany([
-        buyer(type('mas-tarde', 'General').id, group, later.id),
-      ]);
+      const [ticket] = await anon.emittedTickets.createMany({
+        tickets: [buyer(type('mas-tarde', 'General').id, group, later.id)],
+      });
       await raw.query(
         `UPDATE "ticketGroup" SET status = 'FREE' WHERE id = $1`,
         [group],
@@ -1401,6 +1686,128 @@ async function main() {
       assert(
         upper.data[0].mail === 'martin.prueba@gmail.com',
         `guardaría ${upper.data[0].mail}`,
+      );
+    },
+  );
+
+  // Último: mueve códigos del jefe y los devuelve, sin dejar nada distinto.
+  await check(
+    'R01',
+    'redistribuir invitaciones no hace una query por ticket',
+    async () => {
+      const e = event('egresados');
+      const jefe = users.get('jefe')!.id;
+      const orga1 = users.get('orga1')!.id;
+      const amounts = async () =>
+        new Map(
+          (
+            await raw.query<{ id: string; n: number }>(
+              `SELECT "organizerId" AS id, count(*)::int AS n FROM "ticketXOrganizer"
+               WHERE "eventId" = $1 GROUP BY 1`,
+              [e.id],
+            )
+          ).rows.map((row) => [row.id, row.n]),
+        );
+      const {
+        rows: [{ free }],
+      } = await raw.query<{ free: number }>(
+        `SELECT count(*)::int AS free FROM "ticketXOrganizer"
+         WHERE "eventId" = $1 AND "organizerId" = $2 AND "ticketId" IS NULL`,
+        [e.id, jefe],
+      );
+      assert(free >= 20, `el jefe tiene sólo ${free} códigos libres`);
+      const before = await amounts();
+      // Un stack usado a mano puede tener el cupo distinto de los códigos, y
+      // así el reparto se rechaza antes de mover nada: se alinea y se restaura.
+      const { rows: assigned } = await raw.query<{
+        id: string;
+        amount: number | null;
+      }>(
+        `SELECT "organizerId" AS id, "ticketAmount" AS amount FROM "eventXOrganizer"
+         WHERE "eventId" = $1 AND "organizerId" = ANY($2)`,
+        [e.id, [jefe, orga1]],
+      );
+      const setAssigned = async (id: string, amount: number | null) =>
+        raw.query(
+          `UPDATE "eventXOrganizer" SET "ticketAmount" = $3
+           WHERE "eventId" = $1 AND "organizerId" = $2`,
+          [e.id, id, amount],
+        );
+      for (const id of [jefe, orga1]) await setAssigned(id, before.get(id)!);
+      // Canjear un código ya deja su grupo con uno de más: se compara contra cómo estaba.
+      const groupDrift = async () =>
+        new Map(
+          (
+            await raw.query<{ id: string; drift: number }>(
+              `SELECT g.id, g."amountTickets" - count(t.code)::int AS drift
+               FROM "ticketGroup" g LEFT JOIN "ticketXOrganizer" t ON t."ticketGroupId" = g.id
+               WHERE g.event_id = $1 GROUP BY g.id`,
+              [e.id],
+            )
+          ).rows.map((row) => [row.id, row.drift]),
+        );
+      const driftBefore = await groupDrift();
+
+      // De a uno eran ~1000 queries para 1000 tickets: con Neon, más de 30 s
+      // con los tickets bloqueados, y a veces la función se cortaba a la mitad.
+      const proto = Client.prototype as unknown as {
+        query: (...args: unknown[]) => unknown;
+      };
+      const original = proto.query;
+      let queries = 0;
+      proto.query = function (this: unknown, ...args: unknown[]) {
+        queries += 1;
+        return original.apply(this, args);
+      };
+      const distribute = (chief: number, sub: number) =>
+        applyChiefOrganizerInvitationDistribution(db, {
+          chiefOrganizerId: jefe,
+          eventId: e.id,
+          organizersInput: [
+            { id: jefe, ticketAmount: chief, type: 'INVITATION' },
+            { id: orga1, ticketAmount: sub, type: 'INVITATION' },
+          ] as Parameters<
+            typeof applyChiefOrganizerInvitationDistribution
+          >[1]['organizersInput'],
+        });
+      const chiefTotal = before.get(jefe)!;
+      const subTotal = before.get(orga1)!;
+      let there = 0;
+      let back = 0;
+      try {
+        await distribute(chiefTotal - free, subTotal + free);
+        there = queries;
+        queries = 0;
+        const moved = await amounts();
+        assert(
+          moved.get(orga1) === subTotal + free,
+          `orga1 quedó con ${moved.get(orga1)}`,
+        );
+        await distribute(chiefTotal, subTotal);
+        back = queries;
+      } finally {
+        proto.query = original;
+        for (const row of assigned) await setAssigned(row.id, row.amount);
+      }
+
+      assert(
+        there < 40 && back < 40,
+        `mover ${free} códigos hizo ${there} y ${back} queries`,
+      );
+      const after = await amounts();
+      assert(
+        after.get(jefe) === chiefTotal && after.get(orga1) === subTotal,
+        `quedó jefe ${after.get(jefe)} y orga1 ${after.get(orga1)}`,
+      );
+      const driftAfter = await groupDrift();
+      const changed = [
+        ...new Set([...driftBefore.keys(), ...driftAfter.keys()]),
+      ].filter(
+        (id) => (driftBefore.get(id) ?? 0) !== (driftAfter.get(id) ?? 0),
+      );
+      assert(
+        changed.length === 0,
+        `${changed.length} grupos quedaron con otra cantidad que sus códigos: ${changed.map((id) => `${id.slice(0, 4)} ${driftBefore.get(id)}→${driftAfter.get(id)}`).join(', ')}`,
       );
     },
   );

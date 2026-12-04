@@ -8,6 +8,10 @@ import {
   getPlutoInstance,
 } from '@/server/pluto/instance-tenants';
 import { readSignedPlutoBody } from '@/server/pluto/signed-body';
+import {
+  createTenantDeadline,
+  TenantDeadlineError,
+} from '@/server/pluto/tenant-deadline';
 import { getCalendarEvents } from '@/server/services/calendarEvents';
 import { mapWithConcurrency } from '@/server/utils/map-with-concurrency';
 
@@ -35,10 +39,13 @@ const agendaRequestSchema = z
 
 /**
  * La agenda de la instancia entera para Pluto: los eventos de cada productora
- * (publicados o no, sin los borrados) que se superponen con [from, to]. Si una productora falla, el
- * resto se devuelve igual y la que falló va en `failedTenants`.
+ * (publicados o no, sin los borrados) que se superponen con [from, to]. Si una
+ * productora falla o no responde a tiempo (ver plutoTimeouts), el resto se
+ * devuelve igual y la que falló va en `failedTenants`.
  */
 export async function POST(request: Request) {
+  // El tiempo del pedido corre desde que llega: incluye listar las productoras.
+  const withDeadline = createTenantDeadline();
   const signed = await readSignedPlutoBody(
     request,
     agendaRequestSchema,
@@ -69,15 +76,24 @@ export async function POST(request: Request) {
       try {
         // También las no publicadas: las de invitación nunca se publican y
         // son noches con puerta igual.
-        const events = await getCalendarEvents(await tenant.getDb(), range, {
-          includeUnpublished: true,
-        });
+        const events = await withDeadline(async () =>
+          getCalendarEvents(await tenant.getDb(), range, {
+            includeUnpublished: true,
+          }),
+        );
         return { tenant, events };
       } catch (error) {
-        logger.error(`${LOG_PREFIX} Unable to fetch tenant events`, {
-          instance_key: tenant.slug,
-          error,
-        });
+        if (error instanceof TenantDeadlineError) {
+          logger.warn(`${LOG_PREFIX} Tenant timed out`, {
+            instance_key: tenant.slug,
+            after_ms: error.afterMs,
+          });
+        } else {
+          logger.error(`${LOG_PREFIX} Unable to fetch tenant events`, {
+            instance_key: tenant.slug,
+            error,
+          });
+        }
         return { tenant, events: null };
       }
     },

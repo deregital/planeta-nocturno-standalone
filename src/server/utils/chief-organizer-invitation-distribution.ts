@@ -22,7 +22,11 @@ import { ORGANIZER_TICKET_TYPE_NAME } from '@/server/utils/constants';
 import { allocateEmittedTicketShortIds } from '@/server/utils/emittedTicketShortId';
 import {
   allocateTicketXOrganizerShortIds,
+  countCodesByTicketGroup,
+  decrementTicketGroupAmounts,
+  deleteInvitationCodes,
   insertInvitationCodes,
+  moveInvitationCodes,
 } from '@/server/utils/ticketXOrganizerInvite';
 import { generateSlug } from '@/server/utils/utils';
 
@@ -84,48 +88,20 @@ async function transferInvitationTicketsToChief(
     chiefOrganizerId,
   );
 
-  const fromGroupCounts = new Map<string, number>();
-  for (const ticket of tickets) {
-    if (!ticket.ticketGroupId) continue;
-    fromGroupCounts.set(
-      ticket.ticketGroupId,
-      (fromGroupCounts.get(ticket.ticketGroupId) ?? 0) + 1,
-    );
-  }
+  await decrementTicketGroupAmounts(tx, countCodesByTicketGroup(tickets));
 
-  for (const [groupId, count] of fromGroupCounts.entries()) {
-    const group = await tx.query.ticketGroup.findFirst({
-      where: eq(ticketGroup.id, groupId),
-    });
-    if (group) {
-      await tx
-        .update(ticketGroup)
-        .set({
-          amountTickets: Math.max(0, group.amountTickets - count),
-        })
-        .where(eq(ticketGroup.id, groupId));
-    }
-  }
+  await moveInvitationCodes(
+    tx,
+    eventId,
+    tickets.map((ticket) => ticket.code),
+    { organizerId: chiefOrganizerId, ticketGroupId: chiefGroup.id },
+  );
 
-  for (const ticket of tickets) {
-    await tx
-      .update(ticketXorganizer)
-      .set({
-        organizerId: chiefOrganizerId,
-        ticketGroupId: chiefGroup.id,
-      })
-      .where(
-        and(
-          eq(ticketXorganizer.eventId, eventId),
-          eq(ticketXorganizer.code, ticket.code),
-        ),
-      );
-  }
-
+  // Sumado en la base: el grupo del jefe puede ser uno de los que se descontaron arriba.
   await tx
     .update(ticketGroup)
     .set({
-      amountTickets: chiefGroup.amountTickets + tickets.length,
+      amountTickets: sql`${ticketGroup.amountTickets} + ${tickets.length}`,
     })
     .where(eq(ticketGroup.id, chiefGroup.id));
 
@@ -211,48 +187,19 @@ async function transferInvitationTicketsFromChiefToOrganizer(
     organizerTicketGroup = created;
   }
 
-  const fromChiefGroupCounts = new Map<string, number>();
-  for (const ticket of chiefTickets) {
-    if (!ticket.ticketGroupId) continue;
-    fromChiefGroupCounts.set(
-      ticket.ticketGroupId,
-      (fromChiefGroupCounts.get(ticket.ticketGroupId) ?? 0) + 1,
-    );
-  }
+  await decrementTicketGroupAmounts(tx, countCodesByTicketGroup(chiefTickets));
 
-  for (const [groupId, removed] of fromChiefGroupCounts.entries()) {
-    const group = await tx.query.ticketGroup.findFirst({
-      where: eq(ticketGroup.id, groupId),
-    });
-    if (group) {
-      await tx
-        .update(ticketGroup)
-        .set({
-          amountTickets: Math.max(0, group.amountTickets - removed),
-        })
-        .where(eq(ticketGroup.id, groupId));
-    }
-  }
-
-  for (const ticket of chiefTickets) {
-    await tx
-      .update(ticketXorganizer)
-      .set({
-        organizerId,
-        ticketGroupId: organizerTicketGroup.id,
-      })
-      .where(
-        and(
-          eq(ticketXorganizer.eventId, eventId),
-          eq(ticketXorganizer.code, ticket.code),
-        ),
-      );
-  }
+  await moveInvitationCodes(
+    tx,
+    eventId,
+    chiefTickets.map((ticket) => ticket.code),
+    { organizerId, ticketGroupId: organizerTicketGroup.id },
+  );
 
   await tx
     .update(ticketGroup)
     .set({
-      amountTickets: organizerTicketGroup.amountTickets + chiefTickets.length,
+      amountTickets: sql`${ticketGroup.amountTickets} + ${chiefTickets.length}`,
     })
     .where(eq(ticketGroup.id, organizerTicketGroup.id));
 
@@ -542,15 +489,16 @@ async function updateChiefOrganizerTicketAmount(
 
   const currentAssignedAmount = eventOrganizerRow?.ticketAmount ?? 0;
 
-  const usedTickets = await tx.query.ticketXorganizer.findMany({
-    where: and(
-      eq(ticketXorganizer.eventId, eventId),
-      eq(ticketXorganizer.organizerId, organizerInput.id),
-      not(isNull(ticketXorganizer.ticketId)),
-    ),
-  });
-
-  const usedTicketsCount = usedTickets.length;
+  const [{ usedTicketsCount }] = await tx
+    .select({ usedTicketsCount: sql<number>`cast(count(*) as int)` })
+    .from(ticketXorganizer)
+    .where(
+      and(
+        eq(ticketXorganizer.eventId, eventId),
+        eq(ticketXorganizer.organizerId, organizerInput.id),
+        not(isNull(ticketXorganizer.ticketId)),
+      ),
+    );
 
   if (newTicketAmount < usedTicketsCount) {
     const organizerUser = await tx.query.user.findFirst({
@@ -610,42 +558,12 @@ async function updateChiefOrganizerTicketAmount(
         organizerTicketCounts,
       );
     } else if (!isSubordinate) {
-      const ticketGroupsToUpdate = new Map<string, number>();
-
-      for (const ticketXOrg of toRemove) {
-        if (ticketXOrg.ticketGroupId) {
-          const currentCount =
-            ticketGroupsToUpdate.get(ticketXOrg.ticketGroupId) || 0;
-          ticketGroupsToUpdate.set(ticketXOrg.ticketGroupId, currentCount + 1);
-        }
-
-        await tx
-          .delete(ticketXorganizer)
-          .where(
-            and(
-              eq(ticketXorganizer.eventId, eventId),
-              eq(ticketXorganizer.code, ticketXOrg.code),
-            ),
-          );
-      }
-
-      for (const [
-        ticketGroupId,
-        deletedCount,
-      ] of ticketGroupsToUpdate.entries()) {
-        const group = await tx.query.ticketGroup.findFirst({
-          where: eq(ticketGroup.id, ticketGroupId),
-        });
-
-        if (group) {
-          await tx
-            .update(ticketGroup)
-            .set({
-              amountTickets: Math.max(0, group.amountTickets - deletedCount),
-            })
-            .where(eq(ticketGroup.id, ticketGroupId));
-        }
-      }
+      await deleteInvitationCodes(
+        tx,
+        eventId,
+        toRemove.map((ticket) => ticket.code),
+      );
+      await decrementTicketGroupAmounts(tx, countCodesByTicketGroup(toRemove));
     }
   } else if (difference > 0) {
     if (isSubordinate) {

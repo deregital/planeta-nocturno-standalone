@@ -3,6 +3,7 @@ import type { PaymentMethod } from '@/server/types';
 import { Landmark } from 'lucide-react';
 
 import { MercadoPago } from '@/components/icons/MercadoPago';
+import { PayPal } from '@/components/icons/PayPal';
 import { Talo } from '@/components/icons/Talo';
 import { cn } from '@/lib/utils';
 
@@ -39,6 +40,11 @@ export const PAYMENT_BRANDS: Record<
     selected: 'has-[:checked]:border-[#71E150] has-[:checked]:bg-[#71E150]/15',
     button: 'bg-[#71E150] text-[#294617] hover:bg-[#71E150]/90',
   },
+  PAYPAL: {
+    border: 'border-[#0070E0]',
+    selected: 'has-[:checked]:border-[#0070E0] has-[:checked]:bg-[#0070E0]/10',
+    button: 'bg-[#0070E0] text-white hover:bg-[#0070E0]/90',
+  },
 };
 
 /** Ícono del medio de pago, del tamaño que diga `className` (p. ej. size-8). */
@@ -58,6 +64,9 @@ export function PaymentMethodIcon({
         <MercadoPago />
       </span>
     );
+  }
+  if (method === 'PAYPAL') {
+    return <PayPal className={cn('shrink-0', className)} />;
   }
   if (method === 'TALO') {
     return <Talo className={cn('shrink-0', className)} />;

@@ -1,7 +1,10 @@
-import { differenceInMinutes } from 'date-fns';
 import z from 'zod';
 
 import { type EventFormState } from '@/app/(backoffice)/admin/event/create/state';
+import {
+  EVENT_END_BEFORE_START_MESSAGE,
+  eventEndsAfterStart,
+} from '@/lib/event-dates';
 import {
   type CreateEventSchema,
   createEventSchema,
@@ -44,18 +47,12 @@ export function validateGeneralInformation(event: GeneralEventInformation) {
     } as const;
   }
 
-  if (
-    event.startingDate &&
-    event.endingDate &&
-    differenceInMinutes(event.endingDate, event.startingDate) <= 0
-  ) {
+  if (!eventEndsAfterStart(event.startingDate, event.endingDate)) {
     return {
       success: false,
       data: event,
       error: {
-        endingDate: {
-          errors: ['La fecha de fin debe ser mayor a la fecha de inicio'],
-        },
+        endingDate: { errors: [EVENT_END_BEFORE_START_MESSAGE] },
       },
     } as const;
   }
@@ -91,6 +88,7 @@ export function pickEventFormFields(
     emailNotification: source.emailNotification,
     ticketSlugVisibleInPdf: source.ticketSlugVisibleInPdf,
     hasSimpleInvitation: source.hasSimpleInvitation,
+    allowContactScan: source.allowContactScan,
     descriptionTitleVisible: source.descriptionTitleVisible,
   };
 }
@@ -117,5 +115,6 @@ export function pickTicketTypeFields(
     organizers: source.organizers,
     // Sin el slug, el server lo regenera a partir del nombre.
     ...(source.slug !== undefined && { slug: source.slug }),
+    ...(source.soldOut && { soldOut: true }),
   };
 }

@@ -239,11 +239,11 @@ async function sell(
     ticketsPerType: [{ ticketTypeId, amount }],
     invitedBy: null,
   });
-  await caller.emittedTickets.createMany(
-    Array.from({ length: amount }, () =>
+  await caller.emittedTickets.createMany({
+    tickets: Array.from({ length: amount }, () =>
       buyer(ticketTypeId, groupId, eventId, label),
     ),
-  );
+  });
   await updateTicketGroupStatus(db, groupId, status);
   return groupId;
 }
@@ -268,9 +268,9 @@ async function redeemAll(
     });
     if (redeemed.status !== 'ok')
       throw new Error(`Código ${code}: ${redeemed.status}`);
-    await caller.emittedTickets.createMany([
-      buyer(ticketTypeId, redeemed.ticketGroupId, eventId, label),
-    ]);
+    await caller.emittedTickets.createMany({
+      tickets: [buyer(ticketTypeId, redeemed.ticketGroupId, eventId, label)],
+    });
     await updateTicketGroupStatus(db, redeemed.ticketGroupId, 'FREE');
     groups.push(redeemed.ticketGroupId);
   }
@@ -606,6 +606,8 @@ async function seedPrueba(control: Client) {
         endingDate: new Date(Date.now() + 10 * HOUR),
         inviteCondition: 'INVITATION',
         isActive: false,
+        // orga3 agenda contactos acá (Contactos → Escanear).
+        allowContactScan: true,
       }),
       ticketTypes: [
         ticketType({
@@ -624,7 +626,7 @@ async function seedPrueba(control: Client) {
       sendOrganizerTicketEmail: false,
       questions: [],
     },
-    'Empezó hace una hora: 40 entradas emitidas para escanear en /admin/event/<slug>/scan (QR en qr/en-curso/*.png)',
+    'Empezó hace una hora: 40 entradas emitidas para escanear en /admin/event/<slug>/scan (QR en qr/en-curso/*.png). Con agendar contactos: orga3 los agenda en /organization/contacts/scan',
   );
   const invitacion = enCurso.ticketTypes.find((t) => t.name === 'Invitación')!;
   await redeemAll(admin, db, raw, enCurso.id, invitacion.id, 'Invitado');

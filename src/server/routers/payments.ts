@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import z from 'zod';
 
 import { ticketGroup } from '@/drizzle/schema';
+import { formatCurrency } from '@/lib/utils';
 import {
   assertOtherActivePaymentMethod,
   getPaymentMethodStates,
@@ -13,6 +14,13 @@ import {
   setPaymentMethodOrder,
   startPayment,
 } from '@/server/payments/methods';
+import {
+  clearPayPalCredentials,
+  getPayPalSettings,
+  savePayPalCredentials,
+  setPayPalUsdRate,
+} from '@/server/payments/paypal/settings';
+import { isPayPalSandboxEnabled } from '@/server/payments/paypal/client';
 import { PAYMENT_PROVIDERS } from '@/server/payments/registry';
 import {
   acceptTaloUnderpaid,
@@ -32,6 +40,10 @@ import {
 } from '@/server/payments/talo/connection';
 import { assertTicketGroupEventNotBlocked } from '@/server/services/eventBlock';
 import {
+  paypalCredentialsSchema,
+  paypalUsdRateSchema,
+} from '@/server/schemas/payment-settings';
+import {
   anyPermissionProcedure,
   permissionProcedure,
   publicProcedure,
@@ -47,10 +59,15 @@ export const paymentsRouter = router({
   /** Los medios que ve el comprador en el checkout, en orden. */
   checkoutOptions: publicProcedure.query(async ({ ctx }) => {
     const providers = await listActivePaymentProviders(ctx);
+    // PayPal cobra en dólares: el checkout muestra cuánto con esta cotización.
+    const usdRate = providers.some((provider) => provider.method === 'PAYPAL')
+      ? (await getPayPalSettings(ctx.db)).usdRate
+      : null;
     return providers.map((provider) => ({
       method: provider.method,
       label: provider.buyerLabel ?? provider.label,
       description: provider.buyerDescription,
+      usdRate: provider.method === 'PAYPAL' ? usdRate : null,
     }));
   }),
   /**
@@ -113,11 +130,21 @@ export const paymentsRouter = router({
     // ya no hay que conectarlo.
     const taloInReview =
       (await getTaloConnection(ctx.db).catch(() => null))?.status === 'PENDING';
+    const paypalRate = states.some(
+      (state) => state.provider.method === 'PAYPAL',
+    )
+      ? (await getPayPalSettings(ctx.db).catch(() => null))?.usdRate
+      : null;
     return states.map((state) => ({
       method: state.provider.method,
       label: state.provider.label,
       confirmation: state.provider.confirmation,
       status: state.status,
+      /** Lo que conviene ver en la tarjeta (la cotización de PayPal). */
+      detail:
+        state.provider.method === 'PAYPAL' && paypalRate
+          ? `US$ 1 = ${formatCurrency(paypalRate)}`
+          : null,
       inReview:
         state.provider.method === 'TALO' &&
         state.status === 'not_configured' &&
@@ -191,6 +218,38 @@ export const paymentsRouter = router({
         'Hay eventos activos con entradas pagas: dejá activo otro medio de pago antes de desconectar Talo',
       );
       await clearTaloConnection(ctx.db);
+    },
+  ),
+  /** La cuenta de PayPal (sin el secret) y la cotización. */
+  paypalSettings: permissionProcedure('payments:manage').query(
+    async ({ ctx }) => {
+      const settings = await getPayPalSettings(ctx.db);
+      return {
+        clientId: settings.credentials?.clientId ?? null,
+        sandbox: settings.credentials?.sandbox ?? false,
+        /** Si se pueden cargar credenciales de prueba (testing y desarrollo). */
+        sandboxEnabled: isPayPalSandboxEnabled(),
+        webhook: settings.webhookId !== null,
+        usdRate: settings.usdRate,
+        usdRateUpdatedAt: settings.usdRateUpdatedAt,
+      };
+    },
+  ),
+  /** Prueba y guarda las credenciales de la app de PayPal. */
+  savePayPalCredentials: permissionProcedure('payments:manage')
+    .input(paypalCredentialsSchema)
+    .mutation(({ ctx, input }) => savePayPalCredentials(ctx, input)),
+  setPayPalUsdRate: permissionProcedure('payments:manage')
+    .input(z.object({ usdRate: paypalUsdRateSchema }))
+    .mutation(({ ctx, input }) => setPayPalUsdRate(ctx.db, input.usdRate)),
+  removePayPal: permissionProcedure('payments:manage').mutation(
+    async ({ ctx }) => {
+      await assertOtherActivePaymentMethod(
+        ctx,
+        'PAYPAL',
+        'Hay eventos activos con entradas pagas: dejá activo otro medio de pago antes de desconectar PayPal',
+      );
+      await clearPayPalCredentials(ctx);
     },
   ),
   setOrder: permissionProcedure('payments:manage')

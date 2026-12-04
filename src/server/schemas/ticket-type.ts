@@ -47,6 +47,9 @@ export const ticketTypeSchema = z.object({
     .optional()
     .transform((val) => val ?? null), // Convierte undefined a null
   slug: z.string().optional(), // opcional en input, se genera automáticamente
+  // Sólo al editar: el server baja el cupo a lo vendido al guardar, así no hay
+  // que cargar a mano la cantidad exacta para cerrar la venta.
+  soldOut: z.boolean().optional(),
 });
 
 export const createTicketTypeSchema = ticketTypeSchema;
