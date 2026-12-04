@@ -1,8 +1,8 @@
-import { eq, max, sql } from 'drizzle-orm';
+import { and, eq, inArray, max, sql } from 'drizzle-orm';
 
 import type { Db } from '@/drizzle';
 
-import { ticketXorganizer } from '@/drizzle/schema';
+import { ticketGroup, ticketXorganizer } from '@/drizzle/schema';
 
 type InvitationCodeTx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
@@ -122,4 +122,83 @@ export async function allocateTicketXOrganizerShortIds(
     .where(eq(ticketXorganizer.eventId, eventId));
   const start = Number(row?.m ?? 0);
   return Array.from({ length: count }, (_, i) => start + i + 1);
+}
+
+/**
+ * Códigos por UPDATE/DELETE. Redistribuir de a uno eran mil idas y vueltas a la
+ * base dentro de una transacción con los tickets bloqueados (~30 s en producción).
+ */
+const INVITATION_CODE_BATCH = 5000;
+
+function chunks<T>(items: T[], size: number) {
+  const result: T[][] = [];
+  for (let offset = 0; offset < items.length; offset += size) {
+    result.push(items.slice(offset, offset + size));
+  }
+  return result;
+}
+
+/** Pasa códigos de invitación de un evento a otro organizador y grupo, en tandas. */
+export async function moveInvitationCodes(
+  tx: InvitationCodeTx,
+  eventId: string,
+  codes: string[],
+  to: { organizerId: string; ticketGroupId: string },
+) {
+  for (const batch of chunks(codes, INVITATION_CODE_BATCH)) {
+    await tx
+      .update(ticketXorganizer)
+      .set({ organizerId: to.organizerId, ticketGroupId: to.ticketGroupId })
+      .where(
+        and(
+          eq(ticketXorganizer.eventId, eventId),
+          inArray(ticketXorganizer.code, batch),
+        ),
+      );
+  }
+}
+
+/** Borra códigos de invitación de un evento, en tandas. */
+export async function deleteInvitationCodes(
+  tx: InvitationCodeTx,
+  eventId: string,
+  codes: string[],
+) {
+  for (const batch of chunks(codes, INVITATION_CODE_BATCH)) {
+    await tx
+      .delete(ticketXorganizer)
+      .where(
+        and(
+          eq(ticketXorganizer.eventId, eventId),
+          inArray(ticketXorganizer.code, batch),
+        ),
+      );
+  }
+}
+
+/** Cuántos códigos salen de cada grupo. */
+export function countCodesByTicketGroup(
+  codes: { ticketGroupId: string | null }[],
+) {
+  const counts = new Map<string, number>();
+  for (const { ticketGroupId } of codes) {
+    if (!ticketGroupId) continue;
+    counts.set(ticketGroupId, (counts.get(ticketGroupId) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/** Descuenta de cada grupo los códigos que salieron, sin bajar de 0. */
+export async function decrementTicketGroupAmounts(
+  tx: InvitationCodeTx,
+  removedByGroup: Map<string, number>,
+) {
+  for (const [groupId, removed] of removedByGroup) {
+    await tx
+      .update(ticketGroup)
+      .set({
+        amountTickets: sql`greatest(0, ${ticketGroup.amountTickets} - ${removed})`,
+      })
+      .where(eq(ticketGroup.id, groupId));
+  }
 }

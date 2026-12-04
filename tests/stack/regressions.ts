@@ -13,7 +13,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { TRPCError } from '@trpc/server';
-import { Pool } from 'pg';
+import { Client, Pool } from 'pg';
 
 import { createDb, type Db } from '@/drizzle';
 
@@ -35,6 +35,7 @@ import {
   setTransferAlias,
 } from '@/server/services/paymentSettings';
 import { markGroupPaid } from '@/server/services/ticketGroup';
+import { applyChiefOrganizerInvitationDistribution } from '@/server/utils/chief-organizer-invitation-distribution';
 import { createCallerFactory } from '@/server/trpc';
 import { encryptString } from '@/server/utils/utils';
 
@@ -1688,6 +1689,128 @@ async function main() {
 
   await raw.end();
   await db.$client.end();
+
+  // Último: mueve códigos del jefe y los devuelve, sin dejar nada distinto.
+  await check(
+    'R01',
+    'redistribuir invitaciones no hace una query por ticket',
+    async () => {
+      const e = event('egresados');
+      const jefe = users.get('jefe')!.id;
+      const orga1 = users.get('orga1')!.id;
+      const amounts = async () =>
+        new Map(
+          (
+            await raw.query<{ id: string; n: number }>(
+              `SELECT "organizerId" AS id, count(*)::int AS n FROM "ticketXOrganizer"
+               WHERE "eventId" = $1 GROUP BY 1`,
+              [e.id],
+            )
+          ).rows.map((row) => [row.id, row.n]),
+        );
+      const {
+        rows: [{ free }],
+      } = await raw.query<{ free: number }>(
+        `SELECT count(*)::int AS free FROM "ticketXOrganizer"
+         WHERE "eventId" = $1 AND "organizerId" = $2 AND "ticketId" IS NULL`,
+        [e.id, jefe],
+      );
+      assert(free >= 20, `el jefe tiene sólo ${free} códigos libres`);
+      const before = await amounts();
+      // Un stack usado a mano puede tener el cupo distinto de los códigos, y
+      // así el reparto se rechaza antes de mover nada: se alinea y se restaura.
+      const { rows: assigned } = await raw.query<{
+        id: string;
+        amount: number | null;
+      }>(
+        `SELECT "organizerId" AS id, "ticketAmount" AS amount FROM "eventXOrganizer"
+         WHERE "eventId" = $1 AND "organizerId" = ANY($2)`,
+        [e.id, [jefe, orga1]],
+      );
+      const setAssigned = async (id: string, amount: number | null) =>
+        raw.query(
+          `UPDATE "eventXOrganizer" SET "ticketAmount" = $3
+           WHERE "eventId" = $1 AND "organizerId" = $2`,
+          [e.id, id, amount],
+        );
+      for (const id of [jefe, orga1]) await setAssigned(id, before.get(id)!);
+      // Canjear un código ya deja su grupo con uno de más: se compara contra cómo estaba.
+      const groupDrift = async () =>
+        new Map(
+          (
+            await raw.query<{ id: string; drift: number }>(
+              `SELECT g.id, g."amountTickets" - count(t.code)::int AS drift
+               FROM "ticketGroup" g LEFT JOIN "ticketXOrganizer" t ON t."ticketGroupId" = g.id
+               WHERE g.event_id = $1 GROUP BY g.id`,
+              [e.id],
+            )
+          ).rows.map((row) => [row.id, row.drift]),
+        );
+      const driftBefore = await groupDrift();
+
+      // De a uno eran ~1000 queries para 1000 tickets: con Neon, más de 30 s
+      // con los tickets bloqueados, y a veces la función se cortaba a la mitad.
+      const proto = Client.prototype as unknown as {
+        query: (...args: unknown[]) => unknown;
+      };
+      const original = proto.query;
+      let queries = 0;
+      proto.query = function (this: unknown, ...args: unknown[]) {
+        queries += 1;
+        return original.apply(this, args);
+      };
+      const distribute = (chief: number, sub: number) =>
+        applyChiefOrganizerInvitationDistribution(db, {
+          chiefOrganizerId: jefe,
+          eventId: e.id,
+          organizersInput: [
+            { id: jefe, ticketAmount: chief, type: 'INVITATION' },
+            { id: orga1, ticketAmount: sub, type: 'INVITATION' },
+          ] as Parameters<
+            typeof applyChiefOrganizerInvitationDistribution
+          >[1]['organizersInput'],
+        });
+      const chiefTotal = before.get(jefe)!;
+      const subTotal = before.get(orga1)!;
+      let there = 0;
+      let back = 0;
+      try {
+        await distribute(chiefTotal - free, subTotal + free);
+        there = queries;
+        queries = 0;
+        const moved = await amounts();
+        assert(
+          moved.get(orga1) === subTotal + free,
+          `orga1 quedó con ${moved.get(orga1)}`,
+        );
+        await distribute(chiefTotal, subTotal);
+        back = queries;
+      } finally {
+        proto.query = original;
+        for (const row of assigned) await setAssigned(row.id, row.amount);
+      }
+
+      assert(
+        there < 40 && back < 40,
+        `mover ${free} códigos hizo ${there} y ${back} queries`,
+      );
+      const after = await amounts();
+      assert(
+        after.get(jefe) === chiefTotal && after.get(orga1) === subTotal,
+        `quedó jefe ${after.get(jefe)} y orga1 ${after.get(orga1)}`,
+      );
+      const driftAfter = await groupDrift();
+      const changed = [
+        ...new Set([...driftBefore.keys(), ...driftAfter.keys()]),
+      ].filter(
+        (id) => (driftBefore.get(id) ?? 0) !== (driftAfter.get(id) ?? 0),
+      );
+      assert(
+        changed.length === 0,
+        `${changed.length} grupos quedaron con otra cantidad que sus códigos: ${changed.map((id) => `${id.slice(0, 4)} ${driftBefore.get(id)}→${driftAfter.get(id)}`).join(', ')}`,
+      );
+    },
+  );
 
   const failed = results.filter((result) => !result.ok);
   console.log(`\n${results.length - failed.length}/${results.length} bien`);

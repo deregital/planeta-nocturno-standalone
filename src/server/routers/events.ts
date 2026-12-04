@@ -95,6 +95,9 @@ import { generatePdf } from '@/server/utils/ticket-template';
 import { allocateEmittedTicketShortIds } from '@/server/utils/emittedTicketShortId';
 import {
   allocateTicketXOrganizerShortIds,
+  countCodesByTicketGroup,
+  decrementTicketGroupAmounts,
+  deleteInvitationCodes,
   insertInvitationCodes,
 } from '@/server/utils/ticketXOrganizerInvite';
 import {
@@ -1524,17 +1527,21 @@ export const eventsRouter = router({
             // Este será la fuente de verdad para la cantidad de tickets
             const organizerTicketCounts = new Map<string, number>();
             if (event.inviteCondition === 'INVITATION') {
+              const countRows = await tx
+                .select({
+                  organizerId: ticketXorganizer.organizerId,
+                  count: sql<number>`cast(count(*) as int)`,
+                })
+                .from(ticketXorganizer)
+                .where(eq(ticketXorganizer.eventId, eventUpdated.id))
+                .groupBy(ticketXorganizer.organizerId);
+              const countsByOrganizer = new Map(
+                countRows.map((row) => [row.organizerId, row.count]),
+              );
               for (const org of organizersDB) {
-                const ticketXOrgCount =
-                  await tx.query.ticketXorganizer.findMany({
-                    where: and(
-                      eq(ticketXorganizer.eventId, eventUpdated.id),
-                      eq(ticketXorganizer.organizerId, org.organizerId),
-                    ),
-                  });
                 organizerTicketCounts.set(
                   org.organizerId,
-                  ticketXOrgCount.length,
+                  countsByOrganizer.get(org.organizerId) ?? 0,
                 );
               }
             }
@@ -2000,15 +2007,18 @@ export const eventsRouter = router({
 
                 if (newTicketAmount !== currentTicketAmount) {
                   // Contar TicketsXOrganizer con ticketId no null (tickets ya usados/emitidos)
-                  const usedTickets = await tx.query.ticketXorganizer.findMany({
-                    where: and(
-                      eq(ticketXorganizer.eventId, eventUpdated.id),
-                      eq(ticketXorganizer.organizerId, organizerInput.id),
-                      not(isNull(ticketXorganizer.ticketId)),
-                    ),
-                  });
-
-                  const usedTicketsCount = usedTickets.length;
+                  const [{ usedTicketsCount }] = await tx
+                    .select({
+                      usedTicketsCount: sql<number>`cast(count(*) as int)`,
+                    })
+                    .from(ticketXorganizer)
+                    .where(
+                      and(
+                        eq(ticketXorganizer.eventId, eventUpdated.id),
+                        eq(ticketXorganizer.organizerId, organizerInput.id),
+                        not(isNull(ticketXorganizer.ticketId)),
+                      ),
+                    );
 
                   // La nueva cantidad no puede ser menor a la cantidad de tickets ya usados
                   if (newTicketAmount < usedTicketsCount) {
@@ -2063,51 +2073,16 @@ export const eventsRouter = router({
                       Math.abs(difference),
                     );
 
-                    // Agrupar por ticketGroupId para actualizar los amountTickets
-                    const ticketGroupsToUpdate = new Map<string, number>();
-
-                    for (const ticketXOrg of toDelete) {
-                      if (ticketXOrg.ticketGroupId) {
-                        const currentCount =
-                          ticketGroupsToUpdate.get(ticketXOrg.ticketGroupId) ||
-                          0;
-                        ticketGroupsToUpdate.set(
-                          ticketXOrg.ticketGroupId,
-                          currentCount + 1,
-                        );
-                      }
-
-                      await tx
-                        .delete(ticketXorganizer)
-                        .where(
-                          and(
-                            eq(ticketXorganizer.eventId, eventUpdated.id),
-                            eq(ticketXorganizer.code, ticketXOrg.code),
-                          ),
-                        );
-                    }
-
-                    // Actualizar amountTickets de los ticketGroups afectados
-                    for (const [
-                      ticketGroupId,
-                      deletedCount,
-                    ] of ticketGroupsToUpdate.entries()) {
-                      const group = await tx.query.ticketGroup.findFirst({
-                        where: eq(ticketGroup.id, ticketGroupId),
-                      });
-
-                      if (group) {
-                        await tx
-                          .update(ticketGroup)
-                          .set({
-                            amountTickets: Math.max(
-                              0,
-                              group.amountTickets - deletedCount,
-                            ),
-                          })
-                          .where(eq(ticketGroup.id, ticketGroupId));
-                      }
-                    }
+                    // En tandas: de a uno eran mil idas y vueltas con los tickets bloqueados.
+                    await deleteInvitationCodes(
+                      tx,
+                      eventUpdated.id,
+                      toDelete.map((ticketXOrg) => ticketXOrg.code),
+                    );
+                    await decrementTicketGroupAmounts(
+                      tx,
+                      countCodesByTicketGroup(toDelete),
+                    );
                   } else if (difference > 0) {
                     // Sube la cantidad: crear registros faltantes
                     // Buscar el ticketGroup del organizador a través de ticketXOrganizers existentes
