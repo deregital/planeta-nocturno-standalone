@@ -1,3 +1,6 @@
+import type { Route } from 'next';
+
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { NuqsAdapter } from 'nuqs/adapters/next/app';
 import { Suspense } from 'react';
@@ -95,6 +98,14 @@ async function EventDetails({ slug }: { slug: string }) {
             organizerTickets={organizerTickets}
             maxAvailable={maxAvailable}
           />
+        )}
+        {can('statistics:read') && (
+          <Link
+            href={`/admin/estadisticas?evento=${event.id}` as Route}
+            className='mt-2 text-sm text-accent underline underline-offset-2'
+          >
+            Ver estadísticas del evento
+          </Link>
         )}
       </div>
       <div className='flex justify-between w-full px-4 mt-2'>

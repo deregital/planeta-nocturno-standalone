@@ -36,6 +36,11 @@ export const BACKOFFICE_ROUTES: readonly BackofficeRoute[] = [
     anyOf: ['events:read'],
   },
   {
+    href: '/admin/estadisticas' as Route,
+    title: 'Estadísticas',
+    anyOf: ['statistics:read'],
+  },
+  {
     href: '/organization',
     title: 'Mis eventos',
     anyOf: ['organizer:act'],
