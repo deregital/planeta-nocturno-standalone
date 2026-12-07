@@ -2,11 +2,17 @@ import type { CalendarTenant } from '@/server/control/calendar-tenants';
 
 import { es } from 'date-fns/locale';
 import { formatInTimeZone } from 'date-fns-tz';
-import { ExternalLink, MapPin, PlayCircle } from 'lucide-react';
+import { ChartLine, ExternalLink, MapPin, PlayCircle } from 'lucide-react';
+import { type Route } from 'next';
+import Link from 'next/link';
 
 import { CALENDAR_TIME_ZONE } from '@/app/control/(protected)/calendar/calendar-params';
 import { Button } from '@/components/ui/button';
-import { formatCurrency } from '@/lib/utils';
+import {
+  formatMoney,
+  formatMoneyShort,
+  formatNightSpan,
+} from '@/components/control/kpis';
 import {
   eventPagePath,
   type EventAnalytics,
@@ -55,9 +61,7 @@ export default async function EventDetail({
     <div className='space-y-6 p-4'>
       <div className='space-y-3'>
         <p className='text-sm text-gray-700'>
-          {formatEventDate(event.startingDate, "EEEE d 'de' MMMM · HH:mm")}
-          {' → '}
-          {formatEventDate(event.endingDate, 'EEE d MMM · HH:mm')}
+          {formatNightSpan(event.startingDate, event.endingDate)}
         </p>
         {event.locationName && (
           <p className='flex items-start gap-1.5 text-sm text-gray-600'>
@@ -69,6 +73,12 @@ export default async function EventDetail({
           </p>
         )}
         <div className='flex flex-wrap gap-2'>
+          <Button asChild size='sm' variant='ghost'>
+            <Link href={`/night/${tenant.slug}/${event.id}` as Route}>
+              <ChartLine />
+              Ver la noche
+            </Link>
+          </Button>
           <Button asChild size='sm' variant='ghost'>
             <a
               href={`${tenantUrl}${eventPagePath(event.slug)}`}
@@ -95,18 +105,22 @@ export default async function EventDetail({
       <Section title='Ventas y asistencia'>
         <div className='grid grid-cols-2 gap-3'>
           <Stat
-            label='Entradas vendidas'
-            value={numberFormat.format(stats.ticketsSold)}
-          />
-          <Stat label='Recaudado' value={formatCurrency(stats.totalRaised)} />
-          <Stat
-            label='Entradas emitidas'
+            label='Entradas'
             value={numberFormat.format(stats.ticketsIssued)}
           />
           <Stat
-            label='Escaneadas'
+            label='Ingresaron'
             value={numberFormat.format(stats.ticketsScanned)}
             hint={`${percentFormat.format(stats.attendanceRate / 100)} de asistencia`}
+          />
+          <Stat
+            label='Vendidas'
+            value={numberFormat.format(stats.ticketsSold)}
+          />
+          <Stat
+            label='Recaudado'
+            value={formatMoneyShort(stats.totalRaised)}
+            hint={formatMoney(stats.totalRaised)}
           />
         </div>
       </Section>
@@ -269,9 +283,9 @@ function Stat({
   hint?: string;
 }) {
   return (
-    <div className='rounded-xl border border-stroke bg-white p-4 shadow-sm'>
+    <div className='min-w-0 rounded-xl border border-stroke bg-white p-4 shadow-sm'>
       <p className='text-xs font-medium text-gray-500'>{label}</p>
-      <p className='mt-1 text-2xl font-bold tabular-nums text-gray-900'>
+      <p className='mt-1 text-2xl font-bold break-words tabular-nums text-gray-900'>
         {value}
       </p>
       {hint && <p className='mt-0.5 text-xs text-gray-500'>{hint}</p>}

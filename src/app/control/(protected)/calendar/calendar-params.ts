@@ -90,3 +90,18 @@ export function monthGrid(month: string) {
     },
   };
 }
+
+/** El mes entero en UTC (de su primer a su último día en Argentina). */
+export function monthRange(month: string) {
+  const monthDate = parse(month, 'yyyy-MM', new Date());
+  return {
+    from: fromZonedTime(
+      `${format(startOfMonth(monthDate), 'yyyy-MM-dd')}T00:00:00`,
+      CALENDAR_TIME_ZONE,
+    ).toISOString(),
+    to: fromZonedTime(
+      `${format(endOfMonth(monthDate), 'yyyy-MM-dd')}T23:59:59.999`,
+      CALENDAR_TIME_ZONE,
+    ).toISOString(),
+  };
+}
