@@ -114,3 +114,20 @@ export const GENDER_LABELS: Record<string, string> = {
   other: 'Otro',
   unknown: 'Sin dato',
 };
+
+/** La fecha de la noche de hoy (YYYY-MM-DD): el día en Argentina, de 12 a 12. */
+export function todayNightKey(now = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: NIGHT_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(now.getTime() - 12 * 3_600_000));
+}
+
+/** Suma días a una fecha YYYY-MM-DD. */
+export function addDays(day: string, days: number) {
+  const date = new Date(`${day}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
