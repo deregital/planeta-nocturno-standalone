@@ -140,9 +140,9 @@ export function NightSummary() {
           >
             <SelectTrigger
               className='w-full max-w-md min-w-0'
-              aria-label='Noche'
+              aria-label='Fecha'
             >
-              <SelectValue placeholder='Elegí una noche' />
+              <SelectValue placeholder='Elegí un evento' />
             </SelectTrigger>
             <SelectContent>
               {nights.map((item) => (
@@ -156,13 +156,13 @@ export function NightSummary() {
             <div
               className='flex flex-wrap gap-2'
               role='group'
-              aria-label='Eventos de la noche'
+              aria-label='Eventos de la fecha'
             >
               <EventChip
                 selected={!selectedEvent}
                 onClick={() => setEventId(null)}
               >
-                Toda la noche
+                Todos los eventos
               </EventChip>
               {night.events.map((item) => (
                 <EventChip
@@ -191,7 +191,7 @@ export function NightSummary() {
             <ReportSkeleton />
           )
         ) : !night ? (
-          <EmptyState>Esa noche no existe o se borró.</EmptyState>
+          <EmptyState>No hay eventos en esa fecha, o se borraron.</EmptyState>
         ) : reportQuery.data ? (
           <div
             className={cn(
@@ -209,7 +209,7 @@ export function NightSummary() {
             />
           </div>
         ) : (
-          <EmptyState>Esa noche no tiene eventos para mostrar.</EmptyState>
+          <EmptyState>Esa fecha no tiene eventos para mostrar.</EmptyState>
         ))}
     </>
   );
@@ -340,7 +340,7 @@ function NightReportView({
     attendanceDetail =
       soFar !== null && report.phase === 'live'
         ? `A esta hora, ${nightsText} iban por ${formatShare(soFar, 1)}`
-        : `${pastNights === 1 ? 'La noche anterior' : `Promedio de ${nightsText}`}: ${formatShare(baseline.attendance, 100)}`;
+        : `${pastNights === 1 ? 'La fecha anterior' : `Promedio de ${nightsText}`}: ${formatShare(baseline.attendance, 100)}`;
   }
 
   const aside = [
@@ -348,7 +348,7 @@ function NightReportView({
       `${formatCount(organizers.valid)} de organizadores (${formatCount(organizers.entered)} ingresaron)`,
     unpaidTotal > 0 && `${formatCount(unpaidTotal)} de reservas sin pagar`,
     tickets.scannedOutsideWindow > 0 &&
-      `${formatCount(tickets.scannedOutsideWindow)} escaneadas fuera del horario de la noche (pruebas)`,
+      `${formatCount(tickets.scannedOutsideWindow)} escaneadas fuera del horario del evento (pruebas)`,
   ].filter(Boolean);
 
   return (
@@ -427,22 +427,22 @@ function NightReportView({
   );
 }
 
-/** "las últimas 6 noches", "la noche anterior con invitaciones". */
+/** "las últimas 6 fechas", "la fecha anterior con invitaciones". */
 function pastNightsText(baseline: Baseline, { noun = true } = {}) {
   const count = baseline.nights.length;
   const kind =
     baseline.sameKind && baseline.invitationOnly ? ' con invitaciones' : '';
   return count === 1
-    ? `la noche anterior${kind}`
-    : `las últimas ${count}${noun ? ' noches' : ''}${kind}`;
+    ? `la fecha anterior${kind}`
+    : `las últimas ${count}${noun ? ' fechas' : ''}${kind}`;
 }
 
-/** Si no hay noches anteriores del mismo tipo, con cuáles se compara. */
+/** Si no hay fechas anteriores del mismo tipo, con cuáles se compara. */
 function baselineKindNote(baseline: Baseline) {
   if (baseline.sameKind || baseline.nights.length === 0) return '';
   return baseline.invitationOnly
-    ? ' Todavía no hay otra noche sólo con invitaciones: se compara con las de venta.'
-    : ' Todavía no hay otra noche con venta: se compara con las de invitaciones.';
+    ? ' Todavía no hay otra fecha sólo con invitaciones: se compara con las de venta.'
+    : ' Todavía no hay otra fecha con venta: se compara con las de invitaciones.';
 }
 
 function EntriesSection({
@@ -485,9 +485,9 @@ function EntriesSection({
       className={className}
       description={
         showBaseline
-          ? `La línea gris es cómo entraron en promedio ${pastNightsText(baseline!)}, llevado a la cantidad de entradas de esta.${baselineKindNote(baseline!)}`
+          ? `La línea gris es cómo entraron en promedio ${pastNightsText(baseline!)}, en proporción a estas entradas.${baselineKindNote(baseline!)}`
           : pastNights === 0 && baseline
-            ? 'Todavía no hay noches anteriores para comparar.'
+            ? 'Todavía no hay eventos anteriores para comparar.'
             : undefined
       }
     >
@@ -499,11 +499,11 @@ function EntriesSection({
         <>
           <div className='flex flex-wrap gap-x-4 gap-y-1'>
             <LegendKey kind='bar' color='var(--color-button)'>
-              Esta noche
+              Ingresos
             </LegendKey>
             {showBaseline && (
               <LegendKey kind='line' color={REFERENCE_COLOR}>
-                Noches anteriores
+                Fechas anteriores
               </LegendKey>
             )}
           </div>
@@ -751,7 +751,7 @@ function AnticipationSection({ report }: { report: Report }) {
   return (
     <Section
       title='Cuándo sacaron la entrada'
-      description='Cuántos días antes de la noche se compró, se canjeó o se emitió cada entrada, y qué parte de cada grupo ingresó.'
+      description='Cuántos días antes del evento se compró, se canjeó o se emitió cada entrada, y qué parte de cada grupo ingresó.'
     >
       {total === 0 ? (
         <EmptyState>Todavía no hay entradas.</EmptyState>
@@ -783,8 +783,8 @@ function AnticipationSection({ report }: { report: Report }) {
           {duringNight.valid > 0 && report.phase !== 'before' && (
             <p className='text-sm text-gray-600'>
               {formatCount(duringNight.valid)}{' '}
-              {duringNight.valid === 1 ? 'se sacó' : 'se sacaron'} con la noche
-              ya empezada; ingresó el{' '}
+              {duringNight.valid === 1 ? 'se sacó' : 'se sacaron'} con el evento
+              ya empezado; ingresó el{' '}
               {formatShare(duringNight.entered, duringNight.valid)}.
             </p>
           )}
@@ -822,7 +822,7 @@ function PeopleSection({ report }: { report: Report }) {
       title='Quiénes entraron'
       description={
         entered > 0
-          ? `Género y edad cargados en las ${formatCount(entered)} entradas que ingresaron. La edad es la que tenían esa noche.`
+          ? `Género y edad cargados en las ${formatCount(entered)} entradas que ingresaron. La edad es la que tenían el día del evento.`
           : undefined
       }
     >
@@ -892,7 +892,7 @@ function PeopleSection({ report }: { report: Report }) {
                 personas ({formatShare(repeat.returning, repeat.people)})
               </p>
               <p className='text-xs text-gray-600'>
-                Por DNI: entraron a otra noche anterior de la productora.
+                Por DNI: entraron a otro evento anterior de la productora.
               </p>
             </div>
           )}
@@ -915,9 +915,7 @@ function OrganizersSection({ report }: { report: Report }) {
       description='Entradas que vendió o invitó cada uno, y cuántas ingresaron.'
     >
       {rows.length === 0 ? (
-        <EmptyState>
-          Ninguna entrada de esta noche tiene organizador.
-        </EmptyState>
+        <EmptyState>Ninguna de estas entradas tiene organizador.</EmptyState>
       ) : (
         <Table>
           <TableHeader>
