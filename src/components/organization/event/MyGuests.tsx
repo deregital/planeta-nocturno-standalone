@@ -1,0 +1,370 @@
+'use client';
+
+import { CircleCheck, CircleDashed, CircleAlert, Search } from 'lucide-react';
+import { useMemo, useState } from 'react';
+
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from '@/components/ui/accordion';
+import { Input } from '@/components/ui/input';
+import { Skeleton } from '@/components/ui/skeleton';
+import { formatZonedDateTime } from '@/lib/format-date';
+import {
+  countGuests,
+  enteredPercent,
+  groupGuests,
+  isEntryWindowLive,
+  matchesFilter,
+  matchesSearch,
+  sortGuests,
+  type Guest,
+  type GuestCount,
+  type GuestFilter,
+} from '@/lib/my-guests';
+import { cn } from '@/lib/utils';
+import { trpc } from '@/server/trpc/client';
+
+const TIME_ZONE = 'America/Argentina/Buenos_Aires';
+/** Con más invitados que esto aparece el buscador. */
+const SEARCH_FROM = 8;
+const REFRESH_MS = 30_000;
+
+const FILTERS: { value: GuestFilter; label: string }[] = [
+  { value: 'all', label: 'Todos' },
+  { value: 'missing', label: 'Faltan entrar' },
+  { value: 'entered', label: 'Entraron' },
+];
+
+function EnteredCount({ count }: { count: GuestCount }) {
+  return (
+    <p className='text-accent'>
+      <span className='text-3xl font-bold tabular-nums'>{count.entered}</span>
+      <span className='text-lg tabular-nums'> de {count.valid} </span>
+      <span className='text-lg'>
+        {count.entered === 1 ? 'entró' : 'entraron'}
+      </span>
+    </p>
+  );
+}
+
+/**
+ * Barra de lo que entró. Con ancho y no con translateX (como Progress): así no
+ * queda una caja corrida fuera de la pantalla.
+ */
+function EnteredBar({
+  count,
+  className,
+}: {
+  count: GuestCount;
+  className?: string;
+}) {
+  return (
+    <div
+      role='progressbar'
+      aria-valuemin={0}
+      aria-valuemax={count.valid}
+      aria-valuenow={count.entered}
+      aria-label={`${count.entered} de ${count.valid} entraron`}
+      className={cn('h-2 w-full rounded-full bg-accent/20', className)}
+    >
+      <div
+        className='h-full rounded-full bg-accent transition-[width]'
+        style={{ width: `${enteredPercent(count)}%` }}
+      />
+    </div>
+  );
+}
+
+function GuestStatusLabel({ guest }: { guest: Guest }) {
+  if (guest.status === 'entered' && guest.entryAt) {
+    return (
+      <span className='flex flex-col items-end'>
+        <span className='font-medium text-green-700'>Entró</span>
+        <span className='tabular-nums text-accent/70'>
+          {formatZonedDateTime(guest.entryAt, TIME_ZONE, 'HH:mm')}
+        </span>
+      </span>
+    );
+  }
+  if (guest.status === 'outsideWindow' && guest.entryAt) {
+    return (
+      <span className='flex flex-col items-end'>
+        <span
+          className='font-medium text-amber-700'
+          title='Se escaneó fuera del horario de la noche: no cuenta como ingreso'
+        >
+          Fuera de horario
+        </span>
+        <span className='tabular-nums text-accent/70'>
+          {formatZonedDateTime(guest.entryAt, TIME_ZONE, 'dd/MM HH:mm')}
+        </span>
+      </span>
+    );
+  }
+  return <span className='text-accent/60'>Falta entrar</span>;
+}
+
+function GuestIcon({ guest }: { guest: Guest }) {
+  if (guest.status === 'entered') {
+    return (
+      <CircleCheck className='size-5 shrink-0 text-green-600' aria-hidden />
+    );
+  }
+  if (guest.status === 'outsideWindow') {
+    return (
+      <CircleAlert className='size-5 shrink-0 text-amber-600' aria-hidden />
+    );
+  }
+  return (
+    <CircleDashed className='size-5 shrink-0 text-accent/40' aria-hidden />
+  );
+}
+
+function GuestList({
+  guests,
+  showTicketType,
+  emptyMessage,
+}: {
+  guests: Guest[];
+  showTicketType: boolean;
+  emptyMessage: string;
+}) {
+  if (guests.length === 0) {
+    return <p className='p-4 text-center text-accent/70'>{emptyMessage}</p>;
+  }
+  return (
+    <ul className='divide-y divide-stroke/70'>
+      {guests.map((guest) => {
+        const details = [
+          showTicketType ? guest.ticketTypeName : null,
+          guest.codeShortId !== null ? `#${guest.codeShortId}` : null,
+          guest.sharedWith ? `para ${guest.sharedWith}` : null,
+        ].filter(Boolean);
+        return (
+          <li key={guest.id} className='flex items-center gap-3 px-3 py-2.5'>
+            <GuestIcon guest={guest} />
+            <div className='min-w-0 flex-1'>
+              <p className='truncate font-medium text-accent'>
+                {guest.fullName}
+              </p>
+              {details.length > 0 && (
+                <p className='truncate text-sm text-accent/70'>
+                  {details.join(' · ')}
+                </p>
+              )}
+            </div>
+            <div className='shrink-0 text-right text-sm'>
+              <GuestStatusLabel guest={guest} />
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function emptyMessageFor(filter: GuestFilter, searching: boolean) {
+  if (searching) return 'Nadie con ese nombre.';
+  if (filter === 'missing') return 'Ya entraron todos.';
+  if (filter === 'entered') return 'Todavía no entró nadie.';
+  return 'Sin invitados.';
+}
+
+export function MyGuests({
+  eventId,
+  isTeamLead,
+}: {
+  eventId: string;
+  isTeamLead: boolean;
+}) {
+  const { data, isLoading, isError } = trpc.organizer.getMyGuests.useQuery(
+    eventId,
+    {
+      // Durante la noche se actualiza solo; antes y después no cambia.
+      refetchInterval: (query) =>
+        query.state.data && isEntryWindowLive(query.state.data.entryWindow)
+          ? REFRESH_MS
+          : false,
+    },
+  );
+  const [filter, setFilter] = useState<GuestFilter>('all');
+  const [search, setSearch] = useState('');
+  const [openGroups, setOpenGroups] = useState<string[]>([]);
+
+  const guests = useMemo(() => data?.guests ?? [], [data]);
+  const total = useMemo(() => countGuests(guests), [guests]);
+  const groups = useMemo(
+    () => (data?.isTeam ? groupGuests(guests, data.organizers) : []),
+    [data, guests],
+  );
+  const showTicketType = useMemo(
+    () => new Set(guests.map((guest) => guest.ticketTypeName)).size > 1,
+    [guests],
+  );
+  const visible = (list: Guest[]) =>
+    list.filter(
+      (guest) => matchesFilter(guest, filter) && matchesSearch(guest, search),
+    );
+
+  const title = isTeamLead ? 'Invitados de tu equipo' : 'Mis invitados';
+  const searching = search.trim() !== '';
+  const emptyMessage = emptyMessageFor(filter, searching);
+  const missing = total.valid - total.entered;
+  const filterCount: Record<GuestFilter, number> = {
+    all: total.valid,
+    missing,
+    entered: total.entered,
+  };
+
+  return (
+    <section className='mx-auto flex w-full max-w-3xl flex-col gap-3 px-4'>
+      <h2 className='mt-4 text-3xl font-bold text-accent'>{title}</h2>
+
+      {isLoading && (
+        <div className='flex flex-col gap-2'>
+          <Skeleton className='h-9 w-40' />
+          <Skeleton className='h-2 w-full' />
+          <Skeleton className='h-24 w-full' />
+        </div>
+      )}
+      {isError && (
+        <p className='text-accent/70'>
+          No pudimos cargar tus invitados. Probá de nuevo en un rato.
+        </p>
+      )}
+
+      {data && guests.length === 0 && (
+        <p className='text-accent/70'>
+          {data.isTeam
+            ? 'Tu equipo todavía no tiene invitados en esta noche.'
+            : 'Todavía no tenés invitados en esta noche.'}
+        </p>
+      )}
+
+      {data && guests.length > 0 && (
+        <>
+          <div className='flex flex-col gap-2'>
+            <EnteredCount count={total} />
+            <EnteredBar count={total} />
+          </div>
+
+          <div
+            role='group'
+            aria-label='Filtrar invitados'
+            className='grid grid-cols-3 gap-1 rounded-lg border border-stroke bg-white p-1'
+          >
+            {FILTERS.map((option) => {
+              const active = filter === option.value;
+              return (
+                <button
+                  key={option.value}
+                  type='button'
+                  aria-pressed={active}
+                  onClick={() => setFilter(option.value)}
+                  className={cn(
+                    'flex min-w-0 flex-col items-center rounded-md px-1 py-1.5 text-sm leading-tight transition-colors',
+                    active
+                      ? 'bg-accent text-on-accent'
+                      : 'text-accent hover:bg-accent-ultra-light',
+                  )}
+                >
+                  <span className='text-base font-semibold tabular-nums'>
+                    {filterCount[option.value]}
+                  </span>
+                  <span>{option.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {guests.length > SEARCH_FROM && (
+            <div className='relative'>
+              <Search
+                className='pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-accent/50'
+                aria-hidden
+              />
+              <Input
+                type='search'
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder={
+                  data.inviteCondition === 'INVITATION'
+                    ? 'Buscar por nombre o #código'
+                    : 'Buscar por nombre'
+                }
+                aria-label='Buscar invitado'
+                className='pl-9'
+              />
+            </div>
+          )}
+
+          {groups.length > 1 ? (
+            <Accordion
+              type='multiple'
+              // Al buscar se abren todos: si no, el resultado queda escondido.
+              value={searching ? groups.map((group) => group.id) : openGroups}
+              onValueChange={setOpenGroups}
+              className='flex flex-col gap-2'
+            >
+              {groups.map((group) => {
+                const list = visible(group.guests);
+                if (searching && list.length === 0) return null;
+                return (
+                  <AccordionItem
+                    key={group.id}
+                    value={group.id}
+                    className='rounded-md border border-stroke/70 bg-white'
+                  >
+                    <AccordionTrigger
+                      className='items-center bg-transparent px-3 py-3 text-accent hover:no-underline'
+                      chevronClassName='text-accent'
+                    >
+                      <span className='flex min-w-0 flex-1 flex-col gap-1.5'>
+                        <span className='flex min-w-0 items-baseline justify-between gap-3'>
+                          <span className='truncate text-base font-semibold'>
+                            {group.name}
+                            {group.isMe && (
+                              <span className='font-normal text-accent/70'>
+                                {' '}
+                                (vos)
+                              </span>
+                            )}
+                          </span>
+                          <span className='shrink-0 text-sm tabular-nums'>
+                            {group.entered} de {group.valid}
+                          </span>
+                        </span>
+                        <EnteredBar count={group} className='h-1.5' />
+                      </span>
+                    </AccordionTrigger>
+                    <AccordionContent
+                      contentClassName='mt-0 w-full rounded-none border-0 border-t border-stroke/70'
+                      className='bg-white p-0'
+                    >
+                      <GuestList
+                        guests={list}
+                        showTicketType={showTicketType}
+                        emptyMessage={emptyMessage}
+                      />
+                    </AccordionContent>
+                  </AccordionItem>
+                );
+              })}
+            </Accordion>
+          ) : (
+            <div className='rounded-md border border-stroke/70 bg-white'>
+              <GuestList
+                guests={visible(sortGuests(guests))}
+                showTicketType={showTicketType}
+                emptyMessage={emptyMessage}
+              />
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}

@@ -11,6 +11,7 @@ import {
 import { eventSchema } from '@/server/schemas/event';
 import { organizerBaseSchema } from '@/server/schemas/organizer';
 import { assertCanAccessOrganizer } from '@/server/rbac/scope';
+import { getMyGuests } from '@/server/services/myGuests';
 import {
   attendanceRate,
   getNightMetrics,
@@ -56,6 +57,24 @@ export const organizerRouter = router({
         sharedWith: row.sharedWith,
         createdAt: row.createdAt,
       }));
+    }),
+  // Quién de su gente entró a la noche: el organizador ve sus entradas; el
+  // jefe, también las de su equipo. Misma cuenta que las métricas de la noche.
+  getMyGuests: permissionProcedure('organizer:act')
+    .input(eventSchema.shape.id)
+    .query(async ({ ctx, input }) => {
+      const guests = await getMyGuests(ctx.db, {
+        eventId: input,
+        viewerId: ctx.session.user.id,
+        isTeam: ctx.can('organizer:team'),
+      });
+      if (!guests) {
+        throw new TRPCError({
+          code: 'NOT_FOUND',
+          message: 'Evento no encontrado',
+        });
+      }
+      return guests;
     }),
   setCodeSharedWith: permissionProcedure('organizer:invitation_codes')
     .input(

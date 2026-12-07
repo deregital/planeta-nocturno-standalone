@@ -16,6 +16,7 @@ import { TicketTableWithTabs } from '@/components/event/individual/TicketTableWi
 import { ChiefOrganizerEventView } from '@/components/organization/event/ChiefOrganizerEventView';
 import { CopyUrl } from '@/components/organization/event/CopyUrl';
 import { InvitationTicketTableWrapper } from '@/components/organization/event/InvitationTicketTableWrapper';
+import { MyGuests } from '@/components/organization/event/MyGuests';
 import { getChiefDistributableTicketPool } from '@/lib/chief-organizer-event';
 import { user } from '@/drizzle/schema';
 import { hasPermission, type TenantPermission } from '@/lib/rbac/permissions';
@@ -79,10 +80,15 @@ export default async function EventPage({
 
   const organizerEventUrl = `${origin}/event/${event.slug}?${ORGANIZER_CODE_QUERY_PARAM}=${myCode}${ticketParam}`;
 
-  // Quien lidera un equipo ve las ventas de sus organizadores
+  // Quien lidera un equipo ve las ventas de sus organizadores y las propias:
+  // su cupo (maxAvailable) también incluye las dos.
   const myOrganizerIds = isTeamLead
     ? event.eventXorganizers
-        .filter((eo) => eo.user.chiefOrganizerId === session?.user.id)
+        .filter(
+          (eo) =>
+            eo.user.id === session?.user.id ||
+            eo.user.chiefOrganizerId === session?.user.id,
+        )
         .map((eo) => eo.user.id)
     : [];
 
@@ -161,6 +167,7 @@ export default async function EventPage({
         <QuantityTicketsEmitted
           tickets={myTickets}
           maxAvailable={maxAvailable}
+          showScanned={false}
         />
       </div>
       {(showTraditionalLinks || showScan || showRaffle) && (
@@ -192,6 +199,7 @@ export default async function EventPage({
             <OrganizerDistribution event={event} />
           </div>
         )}
+      <MyGuests eventId={event.id} isTeamLead={isTeamLead} />
       <h2 className='text-3xl font-bold px-4 text-accent my-4'>
         Lista de ventas
       </h2>

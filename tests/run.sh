@@ -46,6 +46,7 @@ rapido() {
   step "agendar contactos (reglas)" npm run -s test:contact-scan
   step "QR de contacto del organizador" npm run -s test:contact-vcard
   step "lectura de QR de contacto" npm run -s test:contact-card-qr
+  step "mis invitados (cuentas)" npm run -s test:my-guests
 }
 
 levantar_stack() {
