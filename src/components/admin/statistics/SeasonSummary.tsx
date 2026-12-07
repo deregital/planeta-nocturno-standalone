@@ -255,7 +255,7 @@ function SeasonView({
   if (nights.length === 0) {
     return (
       <EmptyState>
-        No hay noches entre el {formatDay(season.from, { year: true })} y el{' '}
+        No hay eventos entre el {formatDay(season.from, { year: true })} y el{' '}
         {formatDay(season.to, { year: true })}. Probá con otras fechas.
       </EmptyState>
     );
@@ -264,13 +264,17 @@ function SeasonView({
   const { closed, averages } = season.summary;
   const notClosed = nights.length - closed;
   const invitationNights = nights.filter((night) => night.invitationOnly);
+  const eventCount = nights.reduce(
+    (sum, night) => sum + night.events.length,
+    0,
+  );
 
   return (
     <>
       <p className='text-sm text-gray-600'>
         {nights.length === 1
-          ? `Una noche: el ${formatDay(nights[0].key)}.`
-          : `${formatCount(nights.length)} noches entre el ${formatDay(nights[0].key)} y el ${formatDay(nights[nights.length - 1].key)}.`}
+          ? `Una fecha: el ${formatDay(nights[0].key)}.`
+          : `${formatCount(nights.length)} fechas entre el ${formatDay(nights[0].key)} y el ${formatDay(nights[nights.length - 1].key)}.`}
         {nights.length > 1 &&
           notClosed > 0 &&
           ` ${notClosed === 1 ? 'Una todavía no cerró' : `${formatCount(notClosed)} todavía no cerraron`}: suma en los totales, no en los promedios.`}
@@ -285,26 +289,24 @@ function SeasonView({
         )}
       >
         <StatTile
-          label='Noches'
-          value={formatCount(nights.length)}
-          detail={
+          label='Eventos'
+          value={formatCount(eventCount)}
+          detail={`${nights.length === 1 ? 'En una fecha' : `En ${formatCount(nights.length)} fechas`}${
             invitationNights.length === 0
-              ? nights.length === 1
-                ? 'Con venta'
-                : 'Todas con venta'
+              ? ''
               : invitationNights.length === nights.length
                 ? nights.length === 1
-                  ? 'Sólo con invitaciones'
-                  : 'Todas sólo con invitaciones'
-                : `${formatCount(invitationNights.length)} sólo con invitaciones`
-          }
+                  ? ', sólo con invitaciones'
+                  : ', todas sólo con invitaciones'
+                : `, ${formatCount(invitationNights.length)} sólo con invitaciones`
+          }`}
         />
         <StatTile
           label='Entradas'
           value={formatCount(totals.tickets.valid)}
           detail={
             closed > 1
-              ? `${formatCount(Math.round(averages.valid))} por noche, en promedio`
+              ? `${formatCount(Math.round(averages.valid))} por fecha, en promedio`
               : undefined
           }
         />
@@ -320,7 +322,7 @@ function SeasonView({
         <StatTile
           label='Personas'
           value={formatCount(people.total)}
-          detail={`${formatCount(people.twice + people.threeOrMore)} vinieron más de una noche`}
+          detail={`${formatCount(people.twice + people.threeOrMore)} vinieron a más de una fecha`}
         />
         {season.hasPaidTickets && (
           <StatTile
@@ -328,7 +330,7 @@ function SeasonView({
             value={formatMoney(totals.raised)}
             detail={
               averages.raised !== null
-                ? `${formatMoney(averages.raised)} por noche con venta`
+                ? `${formatMoney(averages.raised)} por fecha con venta`
                 : undefined
             }
             className='col-span-2'
@@ -387,8 +389,8 @@ function NightsSection({ season }: { season: Season }) {
 
   return (
     <Section
-      title='Noche por noche'
-      description={`Cada barra es una noche, con todos sus eventos.${reference === null ? '' : ' La línea gris es el promedio de las noches cerradas.'}`}
+      title='Evento por evento'
+      description={`Cada barra es una fecha, con todos sus eventos.${reference === null ? '' : ' La línea gris es el promedio de las fechas cerradas.'}`}
     >
       <div className='flex flex-wrap items-center justify-between gap-3'>
         <div
@@ -476,8 +478,8 @@ function BestNightsSection({
 
   return (
     <Section
-      title='Mejores noches'
-      description='Entre las noches cerradas del rango.'
+      title='Mejores eventos'
+      description='Entre las fechas cerradas del rango.'
     >
       <div
         className={cn(
@@ -533,13 +535,13 @@ function NightsTableSection({
   const visible = showAll ? rows : rows.slice(0, NIGHTS_SHOWN);
   return (
     <Section
-      title='Todas las noches'
-      description='De la más nueva a la más vieja. Tocá una para ver su resumen.'
+      title='Todos los eventos'
+      description='Una fila por fecha, de la más nueva a la más vieja. Tocá una para ver su resumen.'
     >
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>Noche</TableHead>
+            <TableHead>Fecha</TableHead>
             <TableHead className='text-right'>Entradas</TableHead>
             <TableHead className='text-right'>Ingresaron</TableHead>
             <TableHead className='text-right'>%</TableHead>
@@ -620,8 +622,8 @@ function NightsTableSection({
         </TableFooter>
       </Table>
       <p className='text-xs text-gray-600'>
-        Volvieron: de las personas que ingresaron esa noche (por DNI), cuántas
-        ya habían ingresado a una noche anterior.
+        Volvieron: de las personas que ingresaron en esa fecha (por DNI),
+        cuántas ya habían ingresado a un evento anterior.
       </p>
       {rows.length > NIGHTS_SHOWN && (
         <Button
@@ -650,7 +652,7 @@ function AnticipationSection({ season }: { season: Season }) {
   return (
     <Section
       title='Cuándo sacaron la entrada'
-      description='Qué parte de las entradas de cada noche se sacó el último día, 1 a 2 días antes, 3 a 7 o más de 7.'
+      description='Qué parte de las entradas de cada fecha se sacó el último día, 1 a 2 días antes, 3 a 7 o más de 7.'
     >
       {total === 0 ? (
         <EmptyState>Todavía no hay entradas.</EmptyState>
@@ -676,7 +678,7 @@ function PeopleSection({ season }: { season: Season }) {
   return (
     <Section
       title='Quiénes vuelven'
-      description='Personas distintas que ingresaron en el rango, por DNI, y a cuántas noches vinieron.'
+      description='Personas distintas que ingresaron en el rango, por DNI, y a cuántas fechas vinieron.'
     >
       {people.total === 0 ? (
         <EmptyState>Todavía no ingresó nadie con DNI cargado.</EmptyState>
@@ -688,8 +690,8 @@ function PeopleSection({ season }: { season: Season }) {
               `${formatShare(value, people.total)} · ${formatCount(value)}`
             }
             rows={[
-              { key: 'once', label: 'Una noche', value: people.once },
-              { key: 'twice', label: 'Dos noches', value: people.twice },
+              { key: 'once', label: 'Una fecha', value: people.once },
+              { key: 'twice', label: 'Dos fechas', value: people.twice },
               {
                 key: 'more',
                 label: 'Tres o más',
@@ -704,7 +706,7 @@ function PeopleSection({ season }: { season: Season }) {
               personas ({formatShare(people.cameBefore, people.total)})
             </p>
             <p className='text-xs text-gray-600'>
-              Por DNI: habían ingresado a una noche de la productora antes del{' '}
+              Por DNI: habían ingresado a un evento de la productora antes del{' '}
               {formatDay(season.from, { year: true })}.
             </p>
           </div>
@@ -724,7 +726,7 @@ function OrganizersSection({ season }: { season: Season }) {
   return (
     <Section
       title='Organizadores'
-      description='Entradas que vendió o invitó cada uno en el rango, cuántas ingresaron y en cuántas noches vendió.'
+      description='Entradas que vendió o invitó cada uno en el rango, cuántas ingresaron y en cuántas fechas vendió.'
     >
       {rows.length === 0 ? (
         <EmptyState>Ninguna entrada del rango tiene organizador.</EmptyState>
@@ -737,7 +739,7 @@ function OrganizersSection({ season }: { season: Season }) {
               <TableHead className='text-right'>Entradas</TableHead>
               <TableHead className='text-right'>Ingresaron</TableHead>
               <TableHead className='text-right'>%</TableHead>
-              <TableHead className='text-right'>Noches</TableHead>
+              <TableHead className='text-right'>Fechas</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>

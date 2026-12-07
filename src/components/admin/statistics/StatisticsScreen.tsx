@@ -27,8 +27,8 @@ export function StatisticsScreen() {
           </h1>
           <p className='text-sm text-gray-600'>
             {view === 'noche'
-              ? 'Resumen de la noche: entradas, ingresos y plata, con las mismas cuentas que el resto de la plataforma.'
-              : 'Cómo vienen las noches en un rango de fechas: cuánta gente, cuánta plata y quién vuelve.'}
+              ? 'Resumen del evento: entradas, ingresos y plata, con las mismas cuentas que el resto de la plataforma.'
+              : 'Cómo vienen los eventos en un rango de fechas: cuánta gente, cuánta plata y quién vuelve.'}
           </p>
         </div>
         <div
@@ -50,7 +50,7 @@ export function StatisticsScreen() {
                   : 'hover:bg-white/60 hover:text-accent',
               )}
             >
-              {item === 'noche' ? 'Noche' : 'Temporada'}
+              {item === 'noche' ? 'Evento' : 'Temporada'}
             </button>
           ))}
         </div>
