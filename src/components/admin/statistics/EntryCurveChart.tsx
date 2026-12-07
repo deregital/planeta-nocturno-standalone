@@ -111,7 +111,7 @@ export function EntryCurveChart({
   return (
     <ChartContainer
       config={{
-        entries: { label: 'Esta noche', color: BAR_COLOR },
+        entries: { label: 'Ingresos', color: BAR_COLOR },
         expected: { label: 'Promedio', color: REFERENCE_COLOR },
       }}
       className='aspect-auto h-56 w-full sm:h-72'
@@ -155,10 +155,10 @@ export function EntryCurveChart({
                   {point.label} a {until}
                 </p>
                 <p className='text-gray-700'>
-                  Esta noche:{' '}
+                  Ingresos:{' '}
                   {point.entries === null
                     ? 'todavía no'
-                    : `${formatCount(point.entries)} ingresos`}
+                    : formatCount(point.entries)}
                 </p>
                 {point.expected !== null && (
                   <p className='text-gray-700'>
