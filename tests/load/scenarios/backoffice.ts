@@ -132,6 +132,7 @@ export default async function run(log: (...a: unknown[]) => void) {
           invitedBy: '-',
           slug: t.slug,
           ticketSlugVisibleInPdf: false,
+          pdfTemplate: null,
         },
         loadInstance,
       );

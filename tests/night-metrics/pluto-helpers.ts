@@ -20,10 +20,12 @@ export function databaseUrl(name: string) {
 export function signedRequest(
   url: string,
   body: unknown,
-  { secret = SIGNING_SECRET }: { secret?: string } = {},
+  {
+    secret = SIGNING_SECRET,
+    timestamp = String(Date.now()),
+  }: { secret?: string; timestamp?: string } = {},
 ) {
   const rawBody = JSON.stringify(body);
-  const timestamp = String(Date.now());
   const signature = createHmac('sha256', secret)
     .update(`${timestamp}.${rawBody}`)
     .digest('hex');

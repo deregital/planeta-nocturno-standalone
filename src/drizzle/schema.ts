@@ -389,6 +389,7 @@ export const event = pgTable(
     sortOrder: integer(),
     allowContactScan: boolean().default(false).notNull(),
     version: integer().default(0).notNull(),
+    ticketPdfTemplate: jsonb(),
   },
   (table) => [
     foreignKey({
