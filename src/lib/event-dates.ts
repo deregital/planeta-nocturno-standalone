@@ -1,4 +1,4 @@
-import { isAfter, isBefore, isValid } from 'date-fns';
+import { differenceInMinutes, isAfter, isBefore, isValid } from 'date-fns';
 
 type DateInput = Date | string | null | undefined;
 
@@ -24,6 +24,23 @@ export function isEventPast(endingDate: DateInput): boolean {
   const date = toDate(endingDate);
   if (!date) return false;
   return isBefore(date, new Date());
+}
+
+export const EVENT_END_BEFORE_START_MESSAGE =
+  'La fecha de fin debe ser mayor a la fecha de inicio';
+
+/**
+ * Si el fin del evento es posterior al inicio (por al menos un minuto). Sin
+ * alguna de las dos fechas no hay nada que comparar. Lo chequean el
+ * formulario y el servidor: un fin anterior deja vacío el horario de la noche
+ * y ningún escaneo cuenta como ingreso.
+ */
+export function eventEndsAfterStart(
+  startingDate: Date | null,
+  endingDate: Date | null,
+) {
+  if (!startingDate || !endingDate) return true;
+  return differenceInMinutes(endingDate, startingDate) > 0;
 }
 
 export function toNullableIsoString(

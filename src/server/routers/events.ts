@@ -46,6 +46,8 @@ import {
   type EventListScope,
 } from '@/lib/event-list-order';
 import {
+  EVENT_END_BEFORE_START_MESSAGE,
+  eventEndsAfterStart,
   isEventPast,
   isEventUpcoming,
   toNullableIsoString,
@@ -140,6 +142,22 @@ async function withIssuedTicketCounts<
     })),
     eventsWithoutFolders: eventsWithoutFolders.map(withCount),
   };
+}
+
+/**
+ * El formulario ya lo chequea, pero el servidor también: un evento que
+ * termina antes de empezar deja sin horario a las métricas de la noche.
+ */
+function assertEventDates(event: {
+  startingDate: Date | null;
+  endingDate: Date | null;
+}) {
+  if (!eventEndsAfterStart(event.startingDate, event.endingDate)) {
+    throw new TRPCError({
+      code: 'BAD_REQUEST',
+      message: EVENT_END_BEFORE_START_MESSAGE,
+    });
+  }
 }
 
 function endingTime(event: { endingDate: string | null }) {
@@ -1017,6 +1035,7 @@ export const eventsRouter = router({
         sendOrganizerTicketEmail,
         questions,
       } = input;
+      assertEventDates(event);
       const uniqueEventSlug = await getUniqueEventSlug(ctx.db, event.name);
 
       const organizers = await ctx.db.query.user.findMany({
@@ -1263,6 +1282,8 @@ export const eventsRouter = router({
                       ticketType: organizerEmittedTicket.ticketType.name,
                       ticketSlugVisibleInPdf:
                         organizerEmittedTicket.event.ticketSlugVisibleInPdf,
+                      pdfTemplate:
+                        organizerEmittedTicket.event.ticketPdfTemplate,
                     },
                     ctx.instance,
                   );
@@ -1346,6 +1367,7 @@ export const eventsRouter = router({
         questions,
         expectedVersion,
       } = input;
+      assertEventDates(event);
 
       if (
         event.inviteCondition === 'INVITATION' &&
@@ -1826,6 +1848,7 @@ export const eventsRouter = router({
                         eventLocation: eventLocation?.address ?? '-',
                         ticketSlugVisibleInPdf:
                           eventUpdated.ticketSlugVisibleInPdf,
+                        pdfTemplate: eventUpdated.ticketPdfTemplate,
                       },
                       ctx.instance,
                     );
@@ -1910,6 +1933,7 @@ export const eventsRouter = router({
                             name: true,
                             startingDate: true,
                             ticketSlugVisibleInPdf: true,
+                            ticketPdfTemplate: true,
                           },
                           with: {
                             location: true,
@@ -1939,6 +1963,8 @@ export const eventsRouter = router({
                         ticketSlugVisibleInPdf:
                           organizerEmittedTicketFull.event
                             .ticketSlugVisibleInPdf,
+                        pdfTemplate:
+                          organizerEmittedTicketFull.event.ticketPdfTemplate,
                       },
                       ctx.instance,
                     );

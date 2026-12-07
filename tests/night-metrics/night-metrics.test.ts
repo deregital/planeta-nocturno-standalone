@@ -20,87 +20,26 @@ import {
   type LoadDb,
 } from '@tests/load/lib/db';
 import { insertEvent, insertUser } from '@tests/load/lib/seed';
+import { at, insertGroup, START } from '@tests/night-metrics/seed';
+import { getCalendarStatsByEventId } from '@/server/services/calendarEventStats';
 import {
-  getCalendarStatsByEventId,
-  getCalendarStatsByEventIds,
-} from '@/server/services/calendarEventStats';
-import { getNightMetrics } from '@/server/services/nightMetrics';
-
-const START = new Date('2026-11-20T23:00:00.000Z');
-const at = (minutes: number) =>
-  new Date(START.getTime() + minutes * 60_000).toISOString();
+  getNightMetrics,
+  sumNightMetrics,
+} from '@/server/services/nightMetrics';
 
 let load: LoadDb;
 let eventA: string;
 let eventB: string;
 let deletedEvent: string;
+/** Noches para probar el horario de ingreso (ver `windowNight`). */
+let edges: string;
+let endBeforeStart: string;
+let noStart: string;
+let noEnd: string;
+let noDates: string;
 let anaId: string;
 let betoId: string;
 let types: Record<'general' | 'invitation' | 'organizer' | 'multi', string>;
-let shortId = 0;
-
-type GroupSeed = {
-  eventId: string;
-  status: 'PAID' | 'FREE' | 'BOOKED';
-  paymentMethod?: 'MERCADO_PAGO' | 'TRANSFER' | 'ON_SITE' | 'TALO' | null;
-  invitedById?: string | null;
-  isOrganizerGroup?: boolean;
-  totalAmount?: number;
-  /** Una entrada por elemento: los minutos de cada escaneo desde START. */
-  tickets: { typeId: string; scans?: number[]; legacyScanAt?: number }[];
-};
-
-async function insertGroup(raw: Pool, seed: GroupSeed) {
-  const groupId = randomUUID();
-  await raw.query(
-    `INSERT INTO "ticketGroup" (id, status, "amountTickets", event_id, "invitedById",
-       "isOrganizerGroup", "totalAmount", "paymentMethod")
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-    [
-      groupId,
-      seed.status,
-      seed.tickets.length,
-      seed.eventId,
-      seed.invitedById ?? null,
-      seed.isOrganizerGroup ?? false,
-      seed.totalAmount ?? 0,
-      seed.paymentMethod ?? null,
-    ],
-  );
-
-  for (const ticket of seed.tickets) {
-    shortId += 1;
-    const ticketId = randomUUID();
-    const scans = ticket.scans ?? [];
-    const lastScan =
-      ticket.legacyScanAt ?? (scans.length ? Math.max(...scans) : null);
-    await raw.query(
-      `INSERT INTO "emittedTicket" (id, "fullName", dni, mail, gender, "phoneNumber",
-         "birthDate", slug, "ticketTypeId", "ticketGroupId", "eventId", "shortId",
-         scanned, "scannedAt")
-       VALUES ($1, 'Persona', $2, 'persona@mail.test', 'female', '+5491155550000',
-         '2000-01-01', $3, $4, $5, $6, $7, $8, $9)`,
-      [
-        ticketId,
-        String(30_000_000 + shortId),
-        `entrada-${ticketId.slice(0, 8)}`,
-        ticket.typeId,
-        groupId,
-        seed.eventId,
-        shortId,
-        lastScan !== null,
-        lastScan === null ? null : at(lastScan),
-      ],
-    );
-    for (const minutes of scans) {
-      await raw.query(
-        `INSERT INTO "emittedTicketScan" ("emittedTicketId", "scannedAt") VALUES ($1, $2)`,
-        [ticketId, at(minutes)],
-      );
-    }
-  }
-  return groupId;
-}
 
 before(async () => {
   load = await openLoadDb(await createScenarioDatabase('night_metrics'));
@@ -155,7 +94,7 @@ before(async () => {
     status: 'BOOKED',
     paymentMethod: 'ON_SITE',
     totalAmount: 10_000,
-    tickets: [{ typeId: general, scans: [30] }],
+    tickets: [{ typeId: general, scans: [30], gender: 'male' }],
   });
   // Reservas sin pagar: van aparte.
   await insertGroup(raw, {
@@ -191,6 +130,15 @@ before(async () => {
     isOrganizerGroup: true,
     tickets: [{ typeId: organizer, scans: [10] }, { typeId: organizer }],
   });
+  // Un grupo de organizadores pagado y con monto: tampoco es recaudado.
+  await insertGroup(raw, {
+    eventId: eventA,
+    status: 'PAID',
+    paymentMethod: 'MERCADO_PAGO',
+    isOrganizerGroup: true,
+    totalAmount: 99_000,
+    tickets: [{ typeId: organizer }],
+  });
   // Paga, de Ana, escaneada tres días antes: una prueba, no un ingreso.
   await insertGroup(raw, {
     eventId: eventA,
@@ -207,7 +155,7 @@ before(async () => {
     paymentMethod: 'MERCADO_PAGO',
     invitedById: betoId,
     totalAmount: 10_000,
-    tickets: [{ typeId: multi, scans: [45, 90] }],
+    tickets: [{ typeId: multi, scans: [45, 90], gender: 'male' }],
   });
   // Escaneada antes de que existiera el historial de escaneos.
   await insertGroup(raw, {
@@ -246,6 +194,36 @@ before(async () => {
     tickets: [{ typeId: b.ticketTypeIds[0], scans: [5] }],
   });
 
+  // Horario de ingreso: START−6h a fin+6h. insertEvent pone el fin a las 8 h,
+  // así que el horario va de −360 a +840 minutos.
+  edges = await windowNight(raw, 'Bordes', [
+    -360, // justo cuando abre el horario: ingreso
+    -361, // un minuto antes: prueba
+    780, // cinco horas después del fin: ingreso
+    840, // justo cuando cierra el horario: ingreso
+    841, // un minuto después: prueba (sin fin serían 12 h y habría entrado)
+  ]);
+  // Fin antes del inicio (el servidor lo aceptaba): la noche dura 12 h.
+  endBeforeStart = await windowNight(
+    raw,
+    'Fin antes del inicio',
+    [60, 17 * 60, 19 * 60],
+    { endingDate: at(-20 * 60) },
+  );
+  // Sin inicio: empieza 12 h antes del fin (+8 h), o sea a las −4 h.
+  noStart = await windowNight(raw, 'Sin inicio', [-11 * 60, 60], {
+    startingDate: null,
+  });
+  // Sin fin: dura 12 h.
+  noEnd = await windowNight(raw, 'Sin fin', [17 * 60, 19 * 60], {
+    endingDate: null,
+  });
+  // Sin fechas: no hay horario, cuenta cualquier escaneo.
+  noDates = await windowNight(raw, 'Sin fechas', [-3 * 24 * 60, 60], {
+    startingDate: null,
+    endingDate: null,
+  });
+
   const deleted = await insertEvent(raw, {
     name: 'Noche borrada',
     startingDate: START,
@@ -256,6 +234,43 @@ before(async () => {
     deletedEvent,
   ]);
 });
+
+/** Una noche con una entrada paga por cada escaneo (minutos desde START). */
+async function windowNight(
+  raw: Pool,
+  name: string,
+  scans: number[],
+  dates: { startingDate?: string | null; endingDate?: string | null } = {},
+) {
+  const night = await insertEvent(raw, {
+    name,
+    startingDate: START,
+    ticketTypes: [{ name: 'General', price: 1_000, maxAvailable: 100 }],
+  });
+  if ('startingDate' in dates) {
+    await raw.query(`UPDATE event SET "startingDate" = $2 WHERE id = $1`, [
+      night.eventId,
+      dates.startingDate,
+    ]);
+  }
+  if ('endingDate' in dates) {
+    await raw.query(`UPDATE event SET "endingDate" = $2 WHERE id = $1`, [
+      night.eventId,
+      dates.endingDate,
+    ]);
+  }
+  await insertGroup(raw, {
+    eventId: night.eventId,
+    status: 'PAID',
+    paymentMethod: 'MERCADO_PAGO',
+    totalAmount: scans.length * 1_000,
+    tickets: scans.map((minutes) => ({
+      typeId: night.ticketTypeIds[0],
+      scans: [minutes],
+    })),
+  });
+  return night.eventId;
+}
 
 after(async () => {
   await load?.close();
@@ -278,7 +293,8 @@ describe('getNightMetrics', () => {
         metrics.tickets.pending,
       metrics.tickets.valid,
     );
-    assert.deepEqual(metrics.organizers, { valid: 2, entered: 1 });
+    // El grupo de organizadores pagado suma a `organizers`, no al recaudado.
+    assert.deepEqual(metrics.organizers, { valid: 3, entered: 1 });
     assert.deepEqual(metrics.unpaid, {
       mercadoPago: 2,
       transfer: 1,
@@ -289,6 +305,11 @@ describe('getNightMetrics', () => {
     assert.equal(metrics.firstEntryAt, at(30));
     assert.equal(metrics.lastEntryAt, at(45));
     assert.equal(metrics.event.startingDate, START.toISOString());
+    assert.deepEqual(metrics.entryWindow, {
+      from: at(-6 * 60),
+      to: at(14 * 60),
+      fallback: null,
+    });
   });
 
   it('arma la curva por minuto con el primer escaneo de cada entrada', async () => {
@@ -322,6 +343,27 @@ describe('getNightMetrics', () => {
       { id: betoId, name: 'Beto Gómez', valid: 3, entered: 3 },
       { id: null, name: 'Sin organizador', valid: 1, entered: 1 },
     ]);
+    assert.deepEqual(metrics.byGender, [
+      { gender: 'female', valid: 5, entered: 3 },
+      { gender: 'male', valid: 2, entered: 2 },
+    ]);
+  });
+
+  it('sin el desglose por organizador ni la curva, no los arma', async () => {
+    const [full] = await getNightMetrics(load.db, [eventA]);
+    const [lean] = await getNightMetrics(
+      load.db,
+      [eventA],
+      { kind: 'all' },
+      { byOrganizer: false, entriesPerMinute: false },
+    );
+
+    assert.deepEqual(lean.byOrganizer, []);
+    assert.deepEqual(lean.entriesPerMinute, []);
+    assert.deepEqual(
+      { ...lean, byOrganizer: null, entriesPerMinute: null, asOf: null },
+      { ...full, byOrganizer: null, entriesPerMinute: null, asOf: null },
+    );
   });
 
   it('limita todo a las compras e invitaciones del organizador', async () => {
@@ -378,33 +420,141 @@ describe('getNightMetrics', () => {
   });
 });
 
+describe('horario de ingreso', () => {
+  it('cuenta los bordes del horario y deja afuera los escaneos tardíos', async () => {
+    const [metrics] = await getNightMetrics(load.db, [edges]);
+
+    assert.deepEqual(metrics.entryWindow, {
+      from: at(-360),
+      to: at(840),
+      fallback: null,
+    });
+    assert.equal(metrics.tickets.entered, 3);
+    assert.equal(metrics.tickets.scannedOutsideWindow, 2);
+    assert.equal(metrics.firstEntryAt, at(-360));
+    assert.equal(metrics.lastEntryAt, at(840));
+    assert.deepEqual(
+      metrics.entriesPerMinute.map((row) => row.minute),
+      [at(-360), at(780), at(840)],
+    );
+  });
+
+  it('con el fin antes del inicio, la noche dura 12 h en vez de quedar vacía', async () => {
+    const [metrics] = await getNightMetrics(load.db, [endBeforeStart]);
+
+    assert.deepEqual(metrics.entryWindow, {
+      from: at(-360),
+      to: at(18 * 60),
+      fallback: 'endBeforeStart',
+    });
+    assert.equal(metrics.tickets.entered, 2);
+    assert.equal(metrics.tickets.scannedOutsideWindow, 1);
+  });
+
+  it('sin inicio, la noche empieza 12 h antes del fin', async () => {
+    const [metrics] = await getNightMetrics(load.db, [noStart]);
+
+    assert.deepEqual(metrics.entryWindow, {
+      from: at(-10 * 60),
+      to: at(14 * 60),
+      fallback: 'noStart',
+    });
+    assert.equal(metrics.tickets.entered, 1);
+    assert.equal(metrics.tickets.scannedOutsideWindow, 1);
+  });
+
+  it('sin fin, la noche dura 12 h', async () => {
+    const [metrics] = await getNightMetrics(load.db, [noEnd]);
+
+    assert.deepEqual(metrics.entryWindow, {
+      from: at(-360),
+      to: at(18 * 60),
+      fallback: 'noEnd',
+    });
+    assert.equal(metrics.tickets.entered, 1);
+    assert.equal(metrics.tickets.scannedOutsideWindow, 1);
+  });
+
+  it('sin fechas no hay horario: cuenta cualquier escaneo', async () => {
+    const [metrics] = await getNightMetrics(load.db, [noDates]);
+
+    assert.deepEqual(metrics.entryWindow, {
+      from: null,
+      to: null,
+      fallback: 'noDates',
+    });
+    assert.equal(metrics.tickets.entered, 2);
+    assert.equal(metrics.tickets.scannedOutsideWindow, 0);
+  });
+});
+
+describe('sumNightMetrics', () => {
+  it('suma varias noches, cada una con su horario', async () => {
+    const metrics = await getNightMetrics(load.db, [eventA, eventB, edges]);
+    const totals = sumNightMetrics(metrics);
+
+    assert.deepEqual(totals.tickets, {
+      valid: 7 + 1 + 5,
+      sold: 5 + 1 + 5,
+      entered: 5 + 1 + 3,
+      pending: 1,
+      scannedOutsideWindow: 1 + 0 + 2,
+    });
+    assert.equal(totals.raised, 40_000 + 5_000 + 5_000);
+    assert.deepEqual(totals.organizers, { valid: 3, entered: 1 });
+    assert.deepEqual(totals.byGender, [
+      { gender: 'female', valid: 11, entered: 7 },
+      { gender: 'male', valid: 2, entered: 2 },
+    ]);
+    assert.equal(sumNightMetrics([]).tickets.valid, 0);
+  });
+});
+
+describe('tope de las consultas', () => {
+  it('corta una consulta trabada en vez de esperarla', async () => {
+    const blocker = await load.raw.connect();
+    try {
+      await blocker.query('BEGIN');
+      await blocker.query(
+        'LOCK TABLE "emittedTicket" IN ACCESS EXCLUSIVE MODE',
+      );
+      const startedAt = Date.now();
+      await assert.rejects(
+        getNightMetrics(
+          load.db,
+          [eventA],
+          { kind: 'all' },
+          { statementTimeoutMs: 300 },
+        ),
+        (error: Error & { cause?: { code?: string } }) =>
+          // 57014: canceling statement due to statement timeout
+          (error.cause?.code ?? (error as { code?: string }).code) === '57014',
+      );
+      assert.ok(Date.now() - startedAt < 3_000, 'no esperó al lock');
+    } finally {
+      await blocker.query('ROLLBACK');
+      blocker.release();
+    }
+  });
+});
+
 describe('getCalendarStatsByEventId', () => {
   it('muestra en el calendario las mismas cuentas que las métricas de la noche', async () => {
     const stats = await getCalendarStatsByEventId(load.db, eventA);
 
+    // La entrada escaneada tres días antes es una prueba: no cuenta como
+    // escaneada en el calendario (antes daba 6 de 7).
     assert.deepEqual(stats, {
       ticketsSold: 5,
       ticketsIssued: 7,
-      ticketsScanned: 6,
-      attendanceRate: (6 / 7) * 100,
+      ticketsScanned: 5,
+      attendanceRate: (5 / 7) * 100,
       totalRaised: 40_000,
     });
   });
 
-  it('calcula varios eventos juntos, con ceros para los que no existen', async () => {
-    const missing = randomUUID();
-    const stats = await getCalendarStatsByEventIds(load.db, [
-      eventA,
-      eventB,
-      missing,
-    ]);
-
-    assert.deepEqual(
-      stats.get(eventA),
-      await getCalendarStatsByEventId(load.db, eventA),
-    );
-    assert.equal(stats.get(eventB)?.ticketsScanned, 1);
-    assert.deepEqual(stats.get(missing), {
+  it('da ceros para un evento que no existe', async () => {
+    assert.deepEqual(await getCalendarStatsByEventId(load.db, randomUUID()), {
       ticketsSold: 0,
       ticketsIssued: 0,
       ticketsScanned: 0,
