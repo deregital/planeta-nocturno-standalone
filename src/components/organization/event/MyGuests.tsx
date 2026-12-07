@@ -94,7 +94,7 @@ function GuestStatusLabel({ guest }: { guest: Guest }) {
       <span className='flex flex-col items-end'>
         <span
           className='font-medium text-amber-700'
-          title='Se escaneó fuera del horario de la noche: no cuenta como ingreso'
+          title='Se escaneó fuera del horario del evento: no cuenta como ingreso'
         >
           Fuera de horario
         </span>
@@ -183,7 +183,7 @@ export function MyGuests({
   const { data, isLoading, isError } = trpc.organizer.getMyGuests.useQuery(
     eventId,
     {
-      // Durante la noche se actualiza solo; antes y después no cambia.
+      // Durante el evento se actualiza solo; antes y después no cambia.
       refetchInterval: (query) =>
         query.state.data && isEntryWindowLive(query.state.data.entryWindow)
           ? REFRESH_MS
@@ -239,8 +239,8 @@ export function MyGuests({
       {data && guests.length === 0 && (
         <p className='text-accent/70'>
           {data.isTeam
-            ? 'Tu equipo todavía no tiene invitados en esta noche.'
-            : 'Todavía no tenés invitados en esta noche.'}
+            ? 'Tu equipo todavía no tiene invitados en este evento.'
+            : 'Todavía no tenés invitados en este evento.'}
         </p>
       )}
 

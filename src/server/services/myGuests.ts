@@ -17,11 +17,11 @@ import {
 } from '@/server/services/nightMetrics';
 
 /**
- * "Mis invitados" de una noche: cada entrada de quien mira (o de su equipo,
+ * "Mis invitados" de un evento: cada entrada de quien mira (o de su equipo,
  * si es jefe) y si entró. Cuenta igual que las métricas de la noche, así los
  * números coinciden con el panel del admin, /control y Pluto:
  *
- * - son las entradas de la noche (`isNightTicketGroup`): sin las de los
+ * - son las entradas válidas del evento (`isNightTicketGroup`): sin las de los
  *   organizadores ni las reservas sin pagar;
  * - entró si su primer escaneo cae dentro del horario de ingreso que
  *   devuelve `getNightMetrics` (`entryWindow`, con las fechas de repuesto);

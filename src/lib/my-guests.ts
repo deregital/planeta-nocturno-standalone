@@ -1,13 +1,13 @@
 /**
  * "Mis invitados": las entradas que un organizador (o el equipo de un jefe)
- * tiene en una noche y si entraron. Lo arma `getMyGuests`
+ * tiene en un evento y si entraron. Lo arma `getMyGuests`
  * (src/server/services/myGuests.ts); acá están los tipos y las cuentas que
  * comparten la pantalla y las pruebas, sin nada del servidor.
  */
 
 /**
- * - `entered`: su primer escaneo cae dentro del horario de ingreso de la
- *   noche (la definición de las métricas de la noche).
+ * - `entered`: su primer escaneo cae dentro del horario de ingreso del
+ *   evento (la definición de las métricas de la noche, nightMetrics.ts).
  * - `pending`: todavía no se escaneó.
  * - `outsideWindow`: se escaneó, pero fuera de ese horario (una prueba): no
  *   cuenta como ingreso.
