@@ -34,7 +34,6 @@ import {
   eventPagePath,
   getEventVisitorsByPage,
 } from '@/server/analytics/event-analytics';
-import { isPostHogQueryConfigured } from '@/server/analytics/posthog-query';
 import { getCalendarTenants } from '@/server/control/calendar-tenants';
 import { requireAnyPermissionOrRedirect } from '@/server/control/can-manage-tenants';
 import {
@@ -219,14 +218,6 @@ export default async function ControlCalendarPage({
         tenantBySlug={tenantBySlug}
         showRanking={filteredTenants.length > 1}
       />
-
-      {!isPostHogQueryConfigured() && (
-        <p className='text-xs text-gray-500'>
-          Las visitas de cada evento aparecen al configurar{' '}
-          <code>POSTHOG_PERSONAL_API_KEY</code> y{' '}
-          <code>POSTHOG_PROJECT_ID</code>.
-        </p>
-      )}
 
       {/* Desktop: grilla mensual */}
       <div className='hidden space-y-2 md:block'>

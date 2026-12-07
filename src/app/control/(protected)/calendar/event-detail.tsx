@@ -125,17 +125,12 @@ export default async function EventDetail({
         </div>
       </Section>
 
-      <Section title='Tráfico de la página'>
-        {analytics ? (
+      {/* Sin PostHog configurado (o si no responde), no se muestra. */}
+      {analytics && (
+        <Section title='Tráfico de la página'>
           <TrafficAnalytics analytics={analytics} />
-        ) : (
-          <p className='rounded-xl border border-dashed border-stroke bg-white p-4 text-sm text-gray-600'>
-            Para ver visitas, fuentes y replays configurá{' '}
-            <code>POSTHOG_PERSONAL_API_KEY</code> y{' '}
-            <code>POSTHOG_PROJECT_ID</code>.
-          </p>
-        )}
-      </Section>
+        </Section>
+      )}
     </div>
   );
 }
