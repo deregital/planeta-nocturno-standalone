@@ -4,7 +4,7 @@ import type { TonightNight } from '@/server/control/night-kpis-data';
 import {
   CalendarDays,
   ChevronRight,
-  MoonStar,
+  CalendarClock,
   TriangleAlert,
 } from 'lucide-react';
 import { type Route } from 'next';
@@ -50,7 +50,7 @@ export default async function TonightPage() {
   const groups = [
     { status: 'live', title: 'En curso' },
     { status: 'upcoming', title: 'Por empezar' },
-    { status: 'closed', title: 'Terminadas' },
+    { status: 'closed', title: 'Terminados' },
   ] as const;
 
   return (
@@ -59,12 +59,12 @@ export default async function TonightPage() {
         <div className='min-w-0'>
           <p className='text-sm font-medium text-accent'>Panel central</p>
           <h1 className='text-2xl font-bold text-gray-900 sm:text-3xl'>
-            Esta noche
+            Eventos de hoy
           </h1>
           <p className='mt-1 text-sm text-gray-600'>
-            Las noches de hoy de {tenants.length}{' '}
-            {tenants.length === 1 ? 'plataforma' : 'plataformas'}: las que están
-            en curso, las que empiezan en las próximas horas y las que
+            Los eventos de hoy de {tenants.length}{' '}
+            {tenants.length === 1 ? 'plataforma' : 'plataformas'}: los que están
+            en curso, los que empiezan en las próximas horas y los que
             terminaron hace poco.
           </p>
         </div>
@@ -72,7 +72,7 @@ export default async function TonightPage() {
       </div>
 
       <section
-        aria-label='Totales de la noche'
+        aria-label='Totales de hoy'
         className='grid grid-cols-2 gap-3 lg:grid-cols-4'
       >
         <KpiTile
@@ -80,8 +80,8 @@ export default async function TonightPage() {
           value={formatCount(totals.insideLive)}
           hint={
             totals.live === 0
-              ? 'Ninguna noche en curso'
-              : `En ${totals.live} ${totals.live === 1 ? 'noche en curso' : 'noches en curso'}`
+              ? 'Ningún evento en curso'
+              : `En ${totals.live} ${totals.live === 1 ? 'evento en curso' : 'eventos en curso'}`
           }
         />
         <KpiTile
@@ -96,12 +96,12 @@ export default async function TonightPage() {
               ? formatRate(totals.attendance)
               : '—'
           }
-          hint='De las noches que ya empezaron'
+          hint='De los eventos que ya empezaron'
         />
         <KpiTile
           label='Entradas'
           value={formatCount(totals.valid)}
-          hint={`${totals.nights} ${totals.nights === 1 ? 'noche' : 'noches'} · ${totals.tenants} ${totals.tenants === 1 ? 'plataforma' : 'plataformas'}`}
+          hint={`${totals.nights} ${totals.nights === 1 ? 'evento' : 'eventos'} · ${totals.tenants} ${totals.tenants === 1 ? 'plataforma' : 'plataformas'}`}
         />
       </section>
 
@@ -121,11 +121,11 @@ export default async function TonightPage() {
 
       {board.nights.length === 0 ? (
         <div className='flex flex-col items-center gap-3 rounded-xl border border-stroke bg-white p-8 text-center'>
-          <MoonStar className='size-8 text-gray-400' />
+          <CalendarClock className='size-8 text-gray-400' />
           <div>
-            <p className='font-medium text-gray-900'>No hay noches hoy</p>
+            <p className='font-medium text-gray-900'>No hay eventos hoy</p>
             <p className='mt-1 text-sm text-gray-600'>
-              Acá aparecen las que empiezan en las próximas 18 horas.
+              Acá aparecen los que empiezan en las próximas 18 horas.
             </p>
           </div>
           <Button asChild variant='ghost' size='sm'>
@@ -241,7 +241,7 @@ function NightCard({
                 ` · a esta hora se esperaba ${formatRate(comparison.expected)}`}
               {status === 'closed' &&
                 comparison &&
-                ` · ${previousNightsLabel(comparison.nights)} cerraron en ${formatRate(comparison.finalRate)}`}
+                ` · ${previousNightsLabel(comparison.nights)} ${comparison.nights === 1 ? 'cerró' : 'cerraron'} en ${formatRate(comparison.finalRate)}`}
             </p>
           </div>
           {status === 'live' && (
@@ -271,7 +271,7 @@ function NightCard({
           href={href}
           className='inline-flex items-center gap-0.5 font-medium text-accent hover:underline'
         >
-          Ver la noche
+          Ver el evento
           <ChevronRight className='size-4' />
         </Link>
       </div>

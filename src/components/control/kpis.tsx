@@ -15,8 +15,8 @@ import { CALENDAR_TIME_ZONE } from '@/app/control/(protected)/calendar/calendar-
 import { cn } from '@/lib/utils';
 
 /**
- * Piezas compartidas de las pantallas de cifras de /control ("Esta noche",
- * el calendario y el detalle de una noche): formatos, tarjetas y etiquetas.
+ * Piezas compartidas de las pantallas de cifras de /control ("Hoy",
+ * el calendario y el detalle de un evento): formatos, tarjetas y etiquetas.
  */
 
 const integer = new Intl.NumberFormat('es-AR');
@@ -170,17 +170,17 @@ const PACE: Record<
   { label: string; icon: typeof TrendingUp; className: string }
 > = {
   ahead: {
-    label: 'Viene mejor que otras noches',
+    label: 'Viene mejor que otros eventos',
     icon: TrendingUp,
     className: 'text-emerald-800 bg-emerald-50',
   },
   onTrack: {
-    label: 'Viene como otras noches',
+    label: 'Viene como otros eventos',
     icon: Minus,
     className: 'text-gray-800 bg-gray-100',
   },
   behind: {
-    label: 'Viene más lenta que otras noches',
+    label: 'Viene más lento que otros eventos',
     icon: TrendingDown,
     className: 'text-amber-900 bg-amber-50',
   },
@@ -199,7 +199,7 @@ export function PaceLabel({ pace }: { pace: PaceKind | null }) {
   } = pace
     ? PACE[pace]
     : {
-        label: 'Sin noches anteriores para comparar',
+        label: 'Sin eventos anteriores para comparar',
         icon: CircleDot,
         className: 'text-gray-700 bg-gray-100',
       };
@@ -216,9 +216,9 @@ export function PaceLabel({ pace }: { pace: PaceKind | null }) {
   );
 }
 
-/** "sus últimas 4 noches" / "su noche anterior". */
+/** "sus últimos 4 eventos" / "su evento anterior". */
 export function previousNightsLabel(nights: number) {
-  return nights === 1 ? 'su noche anterior' : `sus últimas ${nights} noches`;
+  return nights === 1 ? 'su evento anterior' : `sus últimos ${nights} eventos`;
 }
 
 /**

@@ -1,5 +1,5 @@
 /**
- * El panel central ("Esta noche", el calendario y el detalle de una noche)
+ * El panel central ("Hoy", el calendario y el detalle de un evento)
  * contra Postgres, con varias productoras: los números salen del módulo de
  * métricas tal cual, y una productora que no responde no tapa a las demás.
  *
@@ -156,7 +156,7 @@ after(async () => {
   }
 });
 
-describe('"Esta noche" con varias productoras', () => {
+describe('"Hoy" con varias productoras', () => {
   it('muestra cada noche en su estado y deja afuera a la que no responde', async () => {
     const board = await getTonightBoard(tenants, NOW);
 

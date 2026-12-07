@@ -32,7 +32,7 @@ const REFERENCE = '#6b7280';
 const GRID = '#e5e7eb';
 
 const config = {
-  cumulative: { label: 'Esta noche', color: ACCENT },
+  cumulative: { label: 'Este evento', color: ACCENT },
   expected: { label: 'Lo esperado', color: REFERENCE },
   entries: { label: 'Ingresos', color: ACCENT },
 } satisfies ChartConfig;
@@ -141,7 +141,7 @@ export default function EntryCurveChart({
                 className='h-0.5 w-4 rounded-full'
                 style={{ backgroundColor: ACCENT }}
               />
-              Esta noche
+              Este evento
             </span>
             {hasReference && (
               <span className='inline-flex items-center gap-1.5'>
@@ -151,7 +151,9 @@ export default function EntryCurveChart({
                   style={{ borderColor: REFERENCE }}
                 />
                 Lo esperado ({referenceNights}{' '}
-                {referenceNights === 1 ? 'noche anterior' : 'noches anteriores'}
+                {referenceNights === 1
+                  ? 'evento anterior'
+                  : 'eventos anteriores'}
                 )
               </span>
             )}

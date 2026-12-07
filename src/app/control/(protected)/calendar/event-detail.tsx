@@ -76,7 +76,7 @@ export default async function EventDetail({
           <Button asChild size='sm' variant='ghost'>
             <Link href={`/night/${tenant.slug}/${event.id}` as Route}>
               <ChartLine />
-              Ver la noche
+              Ver el evento
             </Link>
           </Button>
           <Button asChild size='sm' variant='ghost'>

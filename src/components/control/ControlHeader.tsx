@@ -5,7 +5,7 @@ import {
   CalendarDays,
   LogOut,
   Menu,
-  MoonStar,
+  Activity,
   Shield,
   Users,
 } from 'lucide-react';
@@ -76,8 +76,8 @@ export default function ControlHeader({
     },
     {
       href: '/tonight' as Route,
-      label: 'Esta noche',
-      icon: <MoonStar className='size-4' />,
+      label: 'Hoy',
+      icon: <Activity className='size-4' />,
       show: canReadTenants,
     },
     {

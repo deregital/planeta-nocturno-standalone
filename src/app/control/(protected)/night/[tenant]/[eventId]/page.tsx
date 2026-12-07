@@ -119,7 +119,7 @@ export default async function NightPage({
       </header>
 
       <section
-        aria-label='Números de la noche'
+        aria-label='Números del evento'
         className={cn(
           'grid grid-cols-2 gap-3',
           status === 'upcoming' ? 'lg:grid-cols-3' : 'lg:grid-cols-4',
@@ -193,8 +193,8 @@ export default async function NightPage({
           {status === 'live' && <PaceLabel pace={comparison.pace} />}
           <p className='text-sm text-gray-700'>
             {status === 'live' && comparison.expected !== null
-              ? `A esta hora, ${previousNightsLabel(comparison.nights)} iban por el ${formatRate(comparison.expected)}; esta va por el ${formatRate(attendance)}. ${comparison.nights === 1 ? 'Aquella cerró' : 'Aquellas cerraron, en promedio,'} en el ${formatRate(comparison.finalRate)}.`
-              : `Esta noche cerró con ${formatRate(attendance)} de asistencia; ${previousNightsLabel(comparison.nights)} ${comparison.nights === 1 ? 'cerró' : 'cerraron, en promedio,'} en el ${formatRate(comparison.finalRate)}.`}
+              ? `A esta hora, ${previousNightsLabel(comparison.nights)} ${comparison.nights === 1 ? 'iba' : 'iban'} por el ${formatRate(comparison.expected)}; este va por el ${formatRate(attendance)}. ${comparison.nights === 1 ? 'Aquel cerró' : 'Aquellos cerraron, en promedio,'} en el ${formatRate(comparison.finalRate)}.`
+              : `Este evento cerró con ${formatRate(attendance)} de asistencia; ${previousNightsLabel(comparison.nights)} ${comparison.nights === 1 ? 'cerró' : 'cerraron, en promedio,'} en el ${formatRate(comparison.finalRate)}.`}
           </p>
         </section>
       )}
@@ -207,7 +207,7 @@ export default async function NightPage({
           <p className='py-8 text-center text-sm text-gray-500'>
             {status === 'upcoming'
               ? 'Cuando empiece a entrar gente, acá vas a ver la curva.'
-              : 'No hubo ingresos en el horario de la noche.'}
+              : 'No hubo ingresos en el horario del evento.'}
           </p>
         ) : (
           <EntryCurveChart
@@ -305,7 +305,7 @@ function backLinks(
   );
   const links: { href: Route; label: string }[] = [];
   if (event && isOnBoard(event, now)) {
-    links.push({ href: '/tonight' as Route, label: 'Esta noche' });
+    links.push({ href: '/tonight' as Route, label: 'Hoy' });
   }
   links.push({
     href: calendarHref({ month, tenant: null, event: null }),

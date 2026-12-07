@@ -372,7 +372,7 @@ function MonthSummarySection({
   const row = (item: MonthSummary['ranking'][number], index: number) => {
     const tenant = tenantBySlug.get(item.tenantSlug);
     const details = [
-      plural(item.nights, 'noche', 'noches'),
+      plural(item.nights, 'evento', 'eventos'),
       item.attendance !== null &&
         `${formatRate(item.attendance)} de asistencia`,
       item.raised > 0 && `${formatMoneyShort(item.raised)} recaudado`,
@@ -424,7 +424,7 @@ function MonthSummarySection({
           <SummaryCard
             title={`Lo que pasó en ${monthName}`}
             subtitle={
-              plural(past.nights, 'noche', 'noches') +
+              plural(past.nights, 'evento', 'eventos') +
               (past.live > 0 ? `, ${formatCount(past.live)} en curso` : '')
             }
             figures={[
@@ -444,7 +444,7 @@ function MonthSummarySection({
         {upcoming.nights > 0 && (
           <SummaryCard
             title='Lo que viene'
-            subtitle={`${plural(upcoming.nights, 'noche', 'noches')} hasta fin de ${monthName}`}
+            subtitle={`${plural(upcoming.nights, 'evento', 'eventos')} hasta fin de ${monthName}`}
             figures={[
               {
                 label: 'Entradas hasta ahora',
@@ -464,7 +464,7 @@ function MonthSummarySection({
           <h2 className='text-sm font-semibold text-gray-900'>
             Plataformas del mes
           </h2>
-          <p className='text-xs text-gray-500'>Por entradas de sus noches</p>
+          <p className='text-xs text-gray-500'>Por entradas de sus eventos</p>
           <ol className='mt-2 divide-y divide-stroke'>{top.map(row)}</ol>
           {rest.length > 0 && (
             <details className='group'>

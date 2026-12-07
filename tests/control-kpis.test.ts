@@ -1,6 +1,6 @@
 /**
  * Las cuentas de /control sobre las métricas de la noche (night-kpis.ts): qué
- * noches van en "Esta noche" y en qué estado, lo esperado según las noches
+ * noches van en "Hoy" y en qué estado, lo esperado según las noches
  * anteriores, los totales del tablero y del mes, y el caché de la agenda. Sin
  * base: las métricas se arman a mano.
  *
@@ -100,7 +100,7 @@ const schedule = (startHours: number, endHours: number) => ({
   endingDate: iso(endHours),
 });
 
-describe('estado de la noche y qué va en "Esta noche"', () => {
+describe('estado del evento y qué va en "Hoy"', () => {
   it('el fin es el cargado, con un tope de 24 h desde el inicio', () => {
     assert.equal(boardNightEnd(schedule(-1, 5)).toISOString(), iso(5));
     // El mes mal cargado: termina "en enero".
@@ -238,7 +238,7 @@ describe('lo esperado según las noches anteriores', () => {
   });
 });
 
-describe('totales de "Esta noche"', () => {
+describe('totales de "Hoy"', () => {
   const live = night({ valid: 100, curve: [[0, 40]] });
   const closed = night({
     start: iso(-9),
