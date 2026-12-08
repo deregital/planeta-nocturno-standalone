@@ -679,7 +679,9 @@ function NightsTableSection({
             </TableCell>
             {footer.totalPercent === null ? (
               <TableCell
-                className='text-right font-medium text-gray-500'
+                // relative: el texto para lectores de pantalla (sr-only, absoluto)
+                // queda dentro de la tabla que scrollea y no estira la sección.
+                className='relative text-right font-medium text-gray-500'
                 title='Sin asistencia: incluye fechas que todavía no cerraron'
               >
                 <span aria-hidden>—</span>
