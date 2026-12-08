@@ -11,25 +11,30 @@ import fontkit from '@pdf-lib/fontkit';
 import { PDFDocument } from 'pdf-lib';
 import { type Fontkit } from 'pdf-lib/cjs/types/fontkit';
 
+/** Lee una fuente sobre un `ArrayBuffer` propio, que es lo que pide pdfme. */
+async function readFont(filePath: string): Promise<Uint8Array<ArrayBuffer>> {
+  return new Uint8Array(await fs.promises.readFile(filePath));
+}
+
 export async function getDMSansFonts(): Promise<{
-  fontBold: Buffer<ArrayBufferLike>;
-  fontSemiBold: Buffer<ArrayBufferLike>;
-  fontLight: Buffer<ArrayBufferLike>;
-  fontSymbols: Buffer<ArrayBufferLike>;
+  fontBold: Uint8Array<ArrayBuffer>;
+  fontSemiBold: Uint8Array<ArrayBuffer>;
+  fontLight: Uint8Array<ArrayBuffer>;
+  fontSymbols: Uint8Array<ArrayBuffer>;
 }> {
   const fontFolderPath = path.join(process.cwd(), 'public', 'fonts');
 
   const fontBoldPath = path.join(fontFolderPath, 'DMSans-Bold.ttf');
-  const fontBold = await fs.promises.readFile(fontBoldPath);
+  const fontBold = await readFont(fontBoldPath);
 
   const fontSemiBoldPath = path.join(fontFolderPath, 'DMSans-SemiBold.ttf');
-  const fontSemiBold = await fs.promises.readFile(fontSemiBoldPath);
+  const fontSemiBold = await readFont(fontSemiBoldPath);
 
   const fontLightPath = path.join(fontFolderPath, 'DMSans-Light.ttf');
-  const fontLight = await fs.promises.readFile(fontLightPath);
+  const fontLight = await readFont(fontLightPath);
 
   const fontSymbolsPath = path.join(fontFolderPath, 'Symbols.ttf');
-  const fontSymbols = await fs.promises.readFile(fontSymbolsPath);
+  const fontSymbols = await readFont(fontSymbolsPath);
 
   return { fontBold, fontSemiBold, fontLight, fontSymbols };
 }
@@ -110,7 +115,7 @@ export function decryptString(encryptedString: string): string {
 
 export async function measureTextWidth(
   text: string,
-  fontBytes: Buffer<ArrayBufferLike>,
+  fontBytes: Uint8Array,
   fontSize: number,
 ): Promise<number> {
   const pdfDoc = await PDFDocument.create();
