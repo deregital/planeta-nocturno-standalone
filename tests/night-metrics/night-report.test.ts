@@ -21,14 +21,15 @@ import {
   type LoadDb,
 } from '@tests/load/lib/db';
 import { insertEvent, insertUser } from '@tests/load/lib/seed';
-import { insertGroup, START } from '@tests/night-metrics/seed';
+import { at, insertGroup, START } from '@tests/night-metrics/seed';
+import { addDays } from '@/lib/night-stats';
 import {
   ageBands,
+  BASELINE_LOOKBACK_DAYS,
   defaultNightKey,
-  getEntryBaseline,
+  getBaseline,
   getNightList,
   getNightReport,
-  nightPhase,
   type NightReport,
 } from '@/server/services/nightMetrics';
 
@@ -41,6 +42,8 @@ let anaId: string;
 let eventA: string;
 let eventB: string;
 let lateEvent: string;
+let lateType: string;
+let invitationType: string;
 let previous1: string;
 let previous2: string;
 
@@ -237,6 +240,7 @@ before(async () => {
   });
   eventB = b.eventId;
   const invitation = b.ticketTypeIds[0];
+  invitationType = invitation;
   // Carga masiva: 20 entradas con la misma fecha y género (5 de Ana).
   for (let index = 0; index < 20; index += 1) {
     await insertGroup(raw, {
@@ -293,6 +297,7 @@ before(async () => {
     ticketTypes: [{ name: 'General', price: 0, maxAvailable: 10 }],
   });
   lateEvent = late.eventId;
+  lateType = late.ticketTypeIds[0];
   const deleted = await insertEvent(raw, {
     name: 'Borrada',
     startingDate: START,
@@ -306,6 +311,44 @@ before(async () => {
 after(async () => {
   await load?.close();
 });
+
+/** Un evento de prueba que se borra al terminar (para no tocar las demás). */
+async function withEvent<T>(
+  seed: Parameters<typeof insertEvent>[1],
+  run: (created: Awaited<ReturnType<typeof insertEvent>>) => Promise<T>,
+) {
+  const created = await insertEvent(load.raw, seed);
+  try {
+    return await run(created);
+  } finally {
+    await load.raw.query(`UPDATE event SET "isDeleted" = true WHERE id = $1`, [
+      created.eventId,
+    ]);
+  }
+}
+
+/** Saca compras sembradas en una prueba, con sus entradas y escaneos. */
+async function removeGroups(groupIds: string[]) {
+  await load.raw.query(
+    `DELETE FROM "emittedTicketScan" WHERE "emittedTicketId" IN
+       (SELECT id FROM "emittedTicket" WHERE "ticketGroupId" = ANY($1::uuid[]))`,
+    [groupIds],
+  );
+  await load.raw.query(
+    `DELETE FROM "emittedTicket" WHERE "ticketGroupId" = ANY($1::uuid[])`,
+    [groupIds],
+  );
+  await load.raw.query(
+    `DELETE FROM "ticketTypePerGroup" WHERE "ticketGroupId" = ANY($1::uuid[])`,
+    [groupIds],
+  );
+  await load.raw.query(`DELETE FROM "ticketGroup" WHERE id = ANY($1::uuid[])`, [
+    groupIds,
+  ]);
+}
+
+/** Cuando ya cerraron todas las fechas sembradas. */
+const AFTER_ALL = at(30 * DAY);
 
 async function report(eventIds: string[], scope?: { userIds: string[] }) {
   const result = await getNightReport(
@@ -333,7 +376,8 @@ describe('getNightReport: los totales', () => {
     assert.deepEqual(night.totals.organizers, { valid: 1, entered: 1 });
     assert.equal(night.totals.unpaid.mercadoPago, 1);
     assert.equal(night.totals.raised, 89_000);
-    assert.equal(night.phase, 'closed');
+    assert.equal(night.status, 'closed');
+    assert.equal(night.nightKey, '2026-11-20');
     assert.equal(night.startsAt, START.toISOString());
   });
 
@@ -386,6 +430,15 @@ describe('getNightReport: lo cobrado', () => {
         night.money.withoutTickets,
       night.money.raised,
     );
+  });
+
+  it('sale del mismo reparto que las métricas de cada evento', () => {
+    const [metrics] = night.events;
+    assert.deepEqual(
+      metrics.byTicketType.map(({ name, raised }) => [name, raised]),
+      night.byTicketType.map(({ name, raised }) => [name, raised]),
+    );
+    assert.equal(metrics.raisedUnallocated, night.money.withoutTickets);
   });
 
   it('por día de pago, sin organizadores, reservas ni arrepentidas', () => {
@@ -561,6 +614,66 @@ describe('getNightReport: quiénes entraron', () => {
     });
   });
 
+  it('vuelve quien vino a otra fecha, aunque fuera unas horas antes; la misma fecha no cuenta', async () => {
+    // La trasnoche del 20/11 empieza a las 00:30 del 21 y la matiné del 21/11
+    // a las 11:00: 10 horas y media después, pero otra fecha. Antes (12 h
+    // para atrás) no contaba como vuelta.
+    await withEvent(
+      {
+        name: 'Matiné',
+        startingDate: new Date('2026-11-21T14:00:00Z'),
+        ticketTypes: [{ name: 'General', price: 0, maxAvailable: 10 }],
+      },
+      async (matinee) => {
+        const groups = [
+          await insertGroup(load.raw, {
+            eventId: lateEvent,
+            status: 'FREE',
+            tickets: [
+              { typeId: lateType, scans: [4.5 * 60 + 10], dni: '70111222' },
+              { typeId: lateType, scans: [4.5 * 60 + 10], dni: '71111222' },
+            ],
+          }),
+          await insertGroup(load.raw, {
+            eventId: matinee.eventId,
+            status: 'FREE',
+            tickets: [
+              {
+                typeId: matinee.ticketTypeIds[0],
+                scans: [15 * 60 + 10],
+                dni: '70111222',
+              },
+            ],
+          }),
+          // Entró a B (20:00) y a la trasnoche: la misma fecha, no es vuelta.
+          await insertGroup(load.raw, {
+            eventId: eventB,
+            status: 'FREE',
+            tickets: [
+              {
+                typeId: invitationType,
+                scans: [60],
+                dni: '71111222',
+              },
+            ],
+          }),
+        ];
+        try {
+          assert.deepEqual((await report([matinee.eventId])).repeat, {
+            people: 1,
+            returning: 1,
+          });
+          assert.deepEqual((await report([lateEvent])).repeat, {
+            people: 2,
+            returning: 0,
+          });
+        } finally {
+          await removeGroups(groups);
+        }
+      },
+    );
+  });
+
   it('con alcance por organizador, sólo sus entradas y su plata', async () => {
     const night = await report([eventA], { userIds: [anaId] });
     assert.equal(night.totals.tickets.valid, 3);
@@ -572,11 +685,12 @@ describe('getNightReport: quiénes entraron', () => {
   });
 });
 
-describe('getEntryBaseline', () => {
-  it('promedia las noches anteriores con 20 ingresos o más', async () => {
-    const baseline = await getEntryBaseline(load.db, [eventA]);
+describe('getBaseline', () => {
+  it('compara con las fechas anteriores con 20 ingresos o más, promedio por fecha', async () => {
+    const baseline = await getBaseline(load.db, [eventA], AFTER_ALL);
+    assert.equal(baseline.nightKey, '2026-11-20');
     assert.deepEqual(
-      baseline.nights.map(({ key, valid, entered }) => [key, valid, entered]),
+      baseline.dates.map(({ key, valid, entered }) => [key, valid, entered]),
       [['2026-11-13', 30, 25]],
     );
     assert.deepEqual(
@@ -590,101 +704,170 @@ describe('getEntryBaseline', () => {
         [30, 0.167],
       ],
     );
-    assert.equal(Math.round(baseline.attendance * 10) / 10, 83.3);
+    const round = (value: number) => Math.round(value * 10) / 10;
+    assert.deepEqual(
+      Object.fromEntries(
+        Object.entries(baseline.attendance!).map(([key, value]) => [
+          key,
+          round(value),
+        ]),
+      ),
+      { mean: 83.3, median: 83.3, p25: 83.3, p75: 83.3 },
+    );
     assert.equal(baseline.invitationOnly, false);
     assert.equal(baseline.sameKind, true);
   });
 
-  it('una noche de invitaciones se compara con otras de invitaciones; si no hay, con las demás', async () => {
-    // Todavía no hay otra noche sólo con invitaciones: va contra las de venta.
-    const fallback = await getEntryBaseline(load.db, [eventB]);
+  it('una fecha de invitaciones se compara con otras de invitaciones; si no hay, con las demás', async () => {
+    // Todavía no hay otra fecha sólo con invitaciones: va contra las de venta.
+    const fallback = await getBaseline(load.db, [eventB], AFTER_ALL);
     assert.equal(fallback.invitationOnly, true);
     assert.equal(fallback.sameKind, false);
     assert.deepEqual(
-      fallback.nights.map(({ key }) => key),
+      fallback.dates.map(({ key }) => key),
       ['2026-11-13'],
     );
 
-    const p3 = await insertEvent(load.raw, {
-      name: 'Anterior invitaciones',
-      inviteCondition: 'INVITATION',
-      startingDate: new Date(START.getTime() - 21 * DAY * 60_000),
-      ticketTypes: [{ name: 'Invitación', price: 0, maxAvailable: 100 }],
-    });
-    try {
-      await insertGroup(load.raw, {
-        eventId: p3.eventId,
-        status: 'FREE',
-        createdAt: -22 * DAY,
-        tickets: Array.from({ length: 20 }, () => ({
-          typeId: p3.ticketTypeIds[0],
-          scans: [-21 * DAY + 10],
-        })),
-      });
-      const baseline = await getEntryBaseline(load.db, [eventB]);
-      assert.equal(baseline.sameKind, true);
-      assert.deepEqual(
-        baseline.nights.map(({ key, entered }) => [key, entered]),
-        [['2026-10-30', 20]],
-      );
-      // La de venta sigue comparándose sólo con las de venta.
-      const sale = await getEntryBaseline(load.db, [eventA]);
-      assert.deepEqual(
-        sale.nights.map(({ key }) => key),
-        ['2026-11-13'],
-      );
-    } finally {
-      await load.raw.query(
-        `UPDATE event SET "isDeleted" = true WHERE id = $1`,
-        [p3.eventId],
-      );
-    }
+    await withEvent(
+      {
+        name: 'Anterior invitaciones',
+        inviteCondition: 'INVITATION',
+        startingDate: new Date(START.getTime() - 21 * DAY * 60_000),
+        ticketTypes: [{ name: 'Invitación', price: 0, maxAvailable: 100 }],
+      },
+      async (p3) => {
+        await insertGroup(load.raw, {
+          eventId: p3.eventId,
+          status: 'FREE',
+          createdAt: -22 * DAY,
+          tickets: Array.from({ length: 20 }, () => ({
+            typeId: p3.ticketTypeIds[0],
+            scans: [-21 * DAY + 10],
+          })),
+        });
+        const baseline = await getBaseline(load.db, [eventB], AFTER_ALL);
+        assert.equal(baseline.sameKind, true);
+        assert.deepEqual(
+          baseline.dates.map(({ key, entered }) => [key, entered]),
+          [['2026-10-30', 20]],
+        );
+        // La de venta sigue comparándose sólo con las de venta.
+        const sale = await getBaseline(load.db, [eventA], AFTER_ALL);
+        assert.deepEqual(
+          sale.dates.map(({ key }) => key),
+          ['2026-11-13'],
+        );
+      },
+    );
   });
 
-  it('no cuenta una noche que todavía está abierta', async () => {
-    const nowMinutes = Math.round((Date.now() - START.getTime()) / 60_000);
-    const live = await insertEvent(load.raw, {
-      name: 'En curso',
-      startingDate: new Date(Date.now() - 60 * 60_000),
+  it('no cuenta una fecha que a esa hora seguía abierta', async () => {
+    await withEvent(
+      {
+        name: 'La semana que viene',
+        startingDate: new Date(START.getTime() + 7 * DAY * 60_000),
+        ticketTypes: [{ name: 'General', price: 0, maxAvailable: 100 }],
+      },
+      async (next) => {
+        // Dos horas después de que empezó la del 20/11: todavía abierta.
+        const during = await getBaseline(load.db, [next.eventId], at(120));
+        assert.deepEqual(
+          during.dates.map(({ key }) => key),
+          ['2026-11-13'],
+        );
+        // Dos días después ya cerró (la trasnoche también) y cuenta.
+        const later = await getBaseline(load.db, [next.eventId], at(2 * DAY));
+        assert.deepEqual(
+          later.dates.map(({ key }) => key),
+          ['2026-11-20', '2026-11-13'],
+        );
+      },
+    );
+  });
+
+  it('nunca compara con la misma fecha, aunque ya haya cerrado', async () => {
+    // La trasnoche (00:30) es del 20/11, como A y B: no se compara con ellas.
+    const baseline = await getBaseline(load.db, [lateEvent], AFTER_ALL);
+    assert.equal(baseline.nightKey, '2026-11-20');
+    assert.deepEqual(
+      baseline.dates.map(({ key }) => key),
+      ['2026-11-13'],
+    );
+  });
+
+  it('una matiné del día siguiente (11:00) es otra fecha: se compara con la noche anterior', async () => {
+    await withEvent(
+      {
+        name: 'Matiné',
+        startingDate: new Date('2026-11-21T14:00:00Z'),
+        ticketTypes: [{ name: 'General', price: 0, maxAvailable: 10 }],
+      },
+      async (matinee) => {
+        const baseline = await getBaseline(
+          load.db,
+          [matinee.eventId],
+          AFTER_ALL,
+        );
+        assert.equal(baseline.nightKey, '2026-11-21');
+        assert.deepEqual(
+          baseline.dates.map(({ key }) => key),
+          ['2026-11-20', '2026-11-13'],
+        );
+        const nights = await getNightList(load.db);
+        assert.deepEqual(
+          nights
+            .slice(0, 2)
+            .map((night) => [night.key, night.events.map((item) => item.id)]),
+          [
+            ['2026-11-21', [matinee.eventId]],
+            ['2026-11-20', [eventA, eventB, lateEvent]],
+          ],
+        );
+      },
+    );
+  });
+
+  it(`mira hasta ${BASELINE_LOOKBACK_DAYS} días para atrás`, async () => {
+    const past = (days: number) => ({
+      name: `Hace ${days} días`,
+      startingDate: new Date(START.getTime() - days * DAY * 60_000),
       ticketTypes: [{ name: 'General', price: 0, maxAvailable: 100 }],
     });
-    const next = await insertEvent(load.raw, {
-      name: 'La que viene',
-      startingDate: new Date(Date.now() + 2 * 24 * 3_600_000),
-      ticketTypes: [{ name: 'General', price: 0, maxAvailable: 100 }],
-    });
-    try {
-      await insertGroup(load.raw, {
-        eventId: live.eventId,
+    const seed = async (
+      created: Awaited<ReturnType<typeof insertEvent>>,
+      days: number,
+    ) =>
+      insertGroup(load.raw, {
+        eventId: created.eventId,
         status: 'FREE',
-        createdAt: nowMinutes - DAY,
+        createdAt: -days * DAY - DAY,
         tickets: Array.from({ length: 25 }, () => ({
-          typeId: live.ticketTypeIds[0],
-          scans: [nowMinutes - 30],
+          typeId: created.ticketTypeIds[0],
+          scans: [-days * DAY + 10],
         })),
       });
-      // Las cerradas sí (la de A y B, y P1); la de hoy, no.
-      const baseline = await getEntryBaseline(load.db, [next.eventId]);
-      assert.deepEqual(
-        baseline.nights.map(({ key }) => key),
-        ['2026-11-20', '2026-11-13'],
-      );
-    } finally {
-      await load.raw.query(
-        `UPDATE event SET "isDeleted" = true WHERE id = ANY($1::uuid[])`,
-        [[live.eventId, next.eventId]],
-      );
-    }
+    await withEvent(past(100), async (recent) => {
+      await seed(recent, 100);
+      await withEvent(past(200), async (old) => {
+        await seed(old, 200);
+        const baseline = await getBaseline(load.db, [eventA], AFTER_ALL);
+        assert.deepEqual(
+          baseline.dates.map(({ key }) => key),
+          ['2026-11-13', addDays('2026-11-20', -100)],
+        );
+      });
+    });
   });
 
-  it('no cuenta noches posteriores ni las de menos de 20 ingresos', async () => {
-    const baseline = await getEntryBaseline(load.db, [previous1]);
-    assert.deepEqual(baseline.nights, []);
+  it('no cuenta fechas posteriores ni las de menos de 20 ingresos', async () => {
+    const baseline = await getBaseline(load.db, [previous1], AFTER_ALL);
+    assert.deepEqual(baseline.dates, []);
+    assert.equal(baseline.attendance, null);
   });
 });
 
 describe('getNightList', () => {
-  it('agrupa los eventos por noche, de 12 a 12, sin los borrados', async () => {
+  it('agrupa los eventos por fecha, cortando a las 06:00, sin los borrados', async () => {
     const nights = await getNightList(load.db);
     assert.deepEqual(
       nights.map((night) => [night.key, night.events.map((item) => item.id)]),
@@ -715,30 +898,7 @@ describe('getNightList', () => {
   });
 });
 
-describe('nightPhase y ageBands', () => {
-  const start = '2026-11-20T23:00:00.000Z';
-  const end = '2026-11-21T07:00:00.000Z';
-  const until = '2026-11-21T13:00:00.000Z';
-  it('antes, en vivo, terminada y cerrada', () => {
-    assert.equal(
-      nightPhase('2026-11-20T22:59:00Z', start, end, until),
-      'before',
-    );
-    assert.equal(nightPhase('2026-11-21T02:00:00Z', start, end, until), 'live');
-    assert.equal(
-      nightPhase('2026-11-21T09:00:00Z', start, end, until),
-      'after',
-    );
-    assert.equal(
-      nightPhase('2026-11-21T13:01:00Z', start, end, until),
-      'closed',
-    );
-    assert.equal(
-      nightPhase('2026-11-21T02:00:00Z', null, null, null),
-      'closed',
-    );
-  });
-
+describe('ageBands', () => {
   it('sin ingresos todavía, mira las entradas', () => {
     assert.deepEqual(
       ageBands([
@@ -862,9 +1022,9 @@ describe('statistics.getNightReport (router)', () => {
     assert.equal(nights[0].key, '2026-11-20');
     // Hoy (diciembre de 2026) la última noche que pasó es la del 20/11.
     assert.equal(defaultKey, '2026-11-20');
-    const baseline = await caller.statistics.getEntryBaseline({
+    const baseline = await caller.statistics.getBaseline({
       eventIds: [eventA],
     });
-    assert.equal(baseline.nights.length, 1);
+    assert.equal(baseline.dates.length, 1);
   });
 });

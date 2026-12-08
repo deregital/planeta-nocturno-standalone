@@ -12,7 +12,7 @@ import {
 import {
   attendanceRate,
   defaultNightKey,
-  getEntryBaseline,
+  getBaseline,
   getNightList,
   getNightMetrics,
   getNightReport,
@@ -164,17 +164,23 @@ export const statisticsRouter = router({
         name: night.event.name,
         inviteCondition: night.event.inviteCondition,
         startingDate: night.event.startingDate,
+        nightKey: night.nightKey,
+        status: night.status,
         entryWindow: night.entryWindow,
         tickets: night.tickets,
         organizers: night.organizers,
         raised: night.raised,
+        raisedUnallocated: night.raisedUnallocated,
       }));
       return { ...report, events, byOrganizer };
     }),
-  /** Cómo entró la gente en las noches anteriores, para comparar la curva. */
-  getEntryBaseline: statisticsProcedure
+  /**
+   * Con qué fechas anteriores se comparan estos eventos (ver getBaseline):
+   * la curva de ingresos, la asistencia y el ritmo.
+   */
+  getBaseline: statisticsProcedure
     .input(nightInput)
-    .query(({ ctx, input }) => getEntryBaseline(ctx.db, input.eventIds)),
+    .query(({ ctx, input }) => getBaseline(ctx.db, input.eventIds)),
   getEmittedTicketsPerHour: statisticsProcedure
     .input(rangeInput.extend({ eventId: z.uuid().optional() }))
     .query(async ({ ctx, input }) => {
