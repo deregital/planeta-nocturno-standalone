@@ -28,6 +28,7 @@ import {
   type LoadDb,
 } from '@tests/load/lib/db';
 import { insertEvent } from '@tests/load/lib/seed';
+import { insertGroup } from '@tests/night-metrics/seed';
 import {
   ADMIN_URL,
   databaseUrl,
@@ -366,6 +367,58 @@ describe('POST /api/pluto/night-metrics (multi-tenant)', () => {
       !json.includes(PRIVATE.phone.slice(-8)),
       'no viaja ningún teléfono',
     );
+  });
+
+  it('con baseline: true, cada evento vuelve con su fecha, su estado y con qué fechas anteriores se compara', async () => {
+    // Una fecha anterior de Beta con 25 ingresos: alcanza para comparar.
+    const previous = await insertEvent(beta.raw, {
+      name: 'Beta la semana pasada',
+      startingDate: new Date(START.getTime() - 7 * 86_400_000),
+      ticketTypes: [{ name: 'General', price: 0, maxAvailable: 100 }],
+    });
+    await insertGroup(beta.raw, {
+      eventId: previous.eventId,
+      status: 'FREE',
+      createdAt: -8 * 24 * 60,
+      tickets: Array.from({ length: 25 }, () => ({
+        typeId: previous.ticketTypeIds[0],
+        scans: [-7 * 24 * 60 + 10],
+      })),
+    });
+
+    const request = (baseline?: boolean) =>
+      nightMetrics(
+        signedRequest(`${ROOT}/api/pluto/night-metrics`, {
+          action: PLUTO_NIGHT_METRICS_ACTION,
+          events: [
+            { tenant: 'beta', eventId: betaEvent },
+            { tenant: 'alfa', eventId: alfaEvent },
+          ],
+          ...(baseline === undefined ? {} : { baseline }),
+        }),
+      );
+
+    const body = await (await request(true)).json();
+    const [betaResult, alfaResult] = body.results;
+    assert.equal(betaResult.metrics.nightKey, '2026-11-20');
+    assert.equal(betaResult.metrics.status, 'closed');
+    assert.equal(betaResult.baseline.nightKey, '2026-11-20');
+    assert.equal(betaResult.baseline.sameKind, true);
+    assert.deepEqual(
+      betaResult.baseline.dates.map(
+        ({ key, entered }: { key: string; entered: number }) => [key, entered],
+      ),
+      [['2026-11-13', 25]],
+    );
+    assert.equal(betaResult.baseline.attendance.mean, 100);
+    // Alfa no tiene fechas anteriores: vuelve vacía, no como error.
+    assert.deepEqual(alfaResult.baseline.dates, []);
+    assert.equal(alfaResult.baseline.attendance, null);
+
+    // Sin pedirla, no viene (los pedidos de siempre no cambian).
+    const plain = await (await request()).json();
+    assert.equal('baseline' in plain.results[0], false);
+    assert.equal(plain.results[0].metrics.nightKey, '2026-11-20');
   });
 
   it('una productora trabada va como caída y el resto vuelve a tiempo', async () => {
