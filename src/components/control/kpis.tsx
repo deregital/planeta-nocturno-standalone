@@ -1,4 +1,4 @@
-import type { PaceKind } from '@/server/control/night-kpis';
+import type { BoardComparison, PaceKind } from '@/server/control/night-kpis';
 
 import { formatDistanceStrict } from 'date-fns';
 import { es } from 'date-fns/locale';
@@ -16,33 +16,10 @@ import { cn } from '@/lib/utils';
 
 /**
  * Piezas compartidas de las pantallas de cifras de /control ("Hoy",
- * el calendario y el detalle de un evento): formatos, tarjetas y etiquetas.
+ * el calendario y el detalle de un evento): fechas, tarjetas y etiquetas.
+ * Los números y porcentajes se formatean con '@/lib/night-stats', como en el
+ * panel de cada productora.
  */
-
-const integer = new Intl.NumberFormat('es-AR');
-const percent = new Intl.NumberFormat('es-AR', {
-  style: 'percent',
-  maximumFractionDigits: 0,
-});
-const compactMoney = new Intl.NumberFormat('es-AR', {
-  style: 'currency',
-  currency: 'ARS',
-  notation: 'compact',
-  maximumFractionDigits: 1,
-});
-const money = new Intl.NumberFormat('es-AR', {
-  style: 'currency',
-  currency: 'ARS',
-  maximumFractionDigits: 0,
-});
-
-export const formatCount = (value: number) => integer.format(value);
-/** De 0 a 100 → "85 %". */
-export const formatRate = (rate: number) => percent.format(rate / 100);
-export const formatMoneyShort = (value: number) =>
-  compactMoney.format(value).replace(/\s/g, '');
-export const formatMoney = (value: number) =>
-  money.format(value).replace(/\s/g, '');
 
 export function formatNightDate(iso: string, pattern: string) {
   return formatInTimeZone(iso, CALENDAR_TIME_ZONE, pattern, { locale: es });
@@ -50,7 +27,7 @@ export function formatNightDate(iso: string, pattern: string) {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** "23:30 → 06:00"; con el día de cierre si la noche dura 24 horas o más. */
+/** "23:30 → 06:00"; con el día de cierre si el evento dura 24 horas o más. */
 export function formatNightHours(startingDate: string, endingDate: string) {
   const long =
     new Date(endingDate).getTime() - new Date(startingDate).getTime() >= DAY_MS;
@@ -143,6 +120,12 @@ const STATUS = {
     className: 'bg-sky-50 text-sky-800 ring-sky-200',
     dot: 'bg-sky-500',
   },
+  // Terminó, pero un escaneo que suba tarde todavía puede sumar.
+  after: {
+    label: 'Terminó',
+    className: 'bg-gray-100 text-gray-700 ring-gray-200',
+    dot: 'bg-gray-400',
+  },
   closed: {
     label: 'Terminó',
     className: 'bg-gray-100 text-gray-700 ring-gray-200',
@@ -170,17 +153,17 @@ const PACE: Record<
   { label: string; icon: typeof TrendingUp; className: string }
 > = {
   ahead: {
-    label: 'Viene mejor que otros eventos',
+    label: 'Viene mejor que otras fechas',
     icon: TrendingUp,
     className: 'text-emerald-800 bg-emerald-50',
   },
   onTrack: {
-    label: 'Viene como otros eventos',
+    label: 'Viene como otras fechas',
     icon: Minus,
     className: 'text-gray-800 bg-gray-100',
   },
   behind: {
-    label: 'Viene más lento que otros eventos',
+    label: 'Viene más lento que otras fechas',
     icon: TrendingDown,
     className: 'text-amber-900 bg-amber-50',
   },
@@ -199,7 +182,7 @@ export function PaceLabel({ pace }: { pace: PaceKind | null }) {
   } = pace
     ? PACE[pace]
     : {
-        label: 'Sin eventos anteriores para comparar',
+        label: 'Sin fechas anteriores para comparar',
         icon: CircleDot,
         className: 'text-gray-700 bg-gray-100',
       };
@@ -216,9 +199,28 @@ export function PaceLabel({ pace }: { pace: PaceKind | null }) {
   );
 }
 
-/** "sus últimos 4 eventos" / "su evento anterior". */
-export function previousNightsLabel(nights: number) {
-  return nights === 1 ? 'su evento anterior' : `sus últimos ${nights} eventos`;
+/**
+ * "las últimas 4 fechas", "la fecha anterior con invitaciones": con las
+ * mismas palabras que el panel de la productora.
+ */
+export function pastDatesText(
+  comparison: Pick<BoardComparison, 'dates' | 'sameKind' | 'invitationOnly'>,
+) {
+  const kind =
+    comparison.sameKind && comparison.invitationOnly ? ' con invitaciones' : '';
+  return comparison.dates === 1
+    ? `la fecha anterior${kind}`
+    : `las últimas ${comparison.dates} fechas${kind}`;
+}
+
+/** Si no hay fechas anteriores del mismo tipo, con cuáles se compara. */
+export function baselineKindNote(
+  comparison: Pick<BoardComparison, 'sameKind' | 'invitationOnly'>,
+) {
+  if (comparison.sameKind) return null;
+  return comparison.invitationOnly
+    ? 'Todavía no hay otra fecha sólo con invitaciones: se compara con las de venta.'
+    : 'Todavía no hay otra fecha con venta: se compara con las de invitaciones.';
 }
 
 /**

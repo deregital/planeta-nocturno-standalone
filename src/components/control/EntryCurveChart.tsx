@@ -12,13 +12,14 @@ import {
   YAxis,
 } from 'recharts';
 
-import { formatCount, formatNightDate } from '@/components/control/kpis';
+import { formatNightDate } from '@/components/control/kpis';
 import { hourTicks, niceTicks } from '@/components/control/nice-ticks';
 import {
   type ChartConfig,
   ChartContainer,
   ChartTooltip,
 } from '@/components/ui/chart';
+import { formatCount } from '@/lib/night-stats';
 
 export type EntryCurvePoint = {
   at: string;
@@ -76,19 +77,20 @@ function Tooltip({
 
 /**
  * Cómo fue entrando la gente: la cantidad adentro (con lo esperado según las
- * noches anteriores, si hay) y los ingresos de cada tramo. Dos gráficos con
+ * fechas anteriores, si hay) y los ingresos de cada tramo. Dos gráficos con
  * su propio eje: no se mezclan escalas.
  */
 export default function EntryCurveChart({
   points,
   stepMinutes,
-  referenceNights,
+  referenceLabel,
 }: {
   points: EntryCurvePoint[];
   stepMinutes: number;
-  referenceNights: number | null;
+  /** Con qué se compara ("las últimas 3 fechas"); `null` sin comparación. */
+  referenceLabel: string | null;
 }) {
-  const hasReference = referenceNights !== null;
+  const hasReference = referenceLabel !== null;
   const xAxis = (
     <XAxis
       dataKey='at'
@@ -150,11 +152,7 @@ export default function EntryCurveChart({
                   className='w-4 border-t-2 border-dashed'
                   style={{ borderColor: REFERENCE }}
                 />
-                Lo esperado ({referenceNights}{' '}
-                {referenceNights === 1
-                  ? 'evento anterior'
-                  : 'eventos anteriores'}
-                )
+                Lo esperado ({referenceLabel})
               </span>
             )}
           </span>

@@ -8,16 +8,13 @@ import { notFound } from 'next/navigation';
 import { calendarHref } from '@/app/control/(protected)/calendar/calendar-params';
 import EntryCurveChart from '@/components/control/EntryCurveChart';
 import {
-  formatCount,
-  formatMoney,
-  formatMoneyShort,
+  baselineKindNote,
   formatNightDate,
   formatNightSpan,
-  formatRate,
   fromNow,
   KpiTile,
   PaceLabel,
-  previousNightsLabel,
+  pastDatesText,
   StatusBadge,
   TenantName,
 } from '@/components/control/kpis';
@@ -25,15 +22,27 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableFooter,
   TableHead,
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import {
+  ENTRY_CURVE_STEP_MINUTES,
+  formatCount,
+  formatMoney,
+  formatMoneyCompact,
+  formatPercent,
+  formatShare,
+  formatTime,
+  nightSchedule,
+} from '@/lib/night-stats';
 import { cn } from '@/lib/utils';
 import { getCalendarTenants } from '@/server/control/calendar-tenants';
 import { requireAnyPermissionOrRedirect } from '@/server/control/can-manage-tenants';
 import {
-  entryCurve,
+  type BoardComparison,
+  entryCurvePoints,
   isOnBoard,
   isPaidNight,
 } from '@/server/control/night-kpis';
@@ -44,9 +53,6 @@ import {
 import { TENANT_READ_PERMISSIONS } from '@/server/control/tenant-access';
 import { logger } from '@/server/observability/logger';
 import { createTenantDeadline } from '@/server/pluto/tenant-deadline';
-import { attendanceRate } from '@/server/services/nightMetrics';
-
-const CURVE_STEP_MINUTES = 10;
 
 export const dynamic = 'force-dynamic';
 
@@ -86,11 +92,19 @@ export default async function NightPage({
   }
   if (!detail) notFound();
 
-  const { event, metrics, status, comparison, reference } = detail;
+  const { event, metrics, status, comparison, baseline } = detail;
   const now = new Date(metrics.asOf);
   const paid = isPaidNight(metrics);
-  const curve = entryCurve(metrics, reference, CURVE_STEP_MINUTES);
-  const attendance = attendanceRate(metrics.tickets);
+  const curve = entryCurvePoints(
+    metrics,
+    nightSchedule(event).start ?? event.startingDate,
+    baseline,
+    status === 'live' ? metrics.asOf : null,
+  );
+  const attendance = formatShare(
+    metrics.tickets.entered,
+    metrics.tickets.valid,
+  );
   const unpaid = Object.values(metrics.unpaid).reduce((a, b) => a + b, 0);
   const free = metrics.tickets.valid - metrics.tickets.sold;
 
@@ -150,7 +164,7 @@ export default async function NightPage({
             <KpiTile
               label={status === 'live' ? 'Adentro' : 'Ingresaron'}
               value={formatCount(metrics.tickets.entered)}
-              hint={`${formatRate(attendance)} de asistencia`}
+              hint={`${attendance} de asistencia`}
             />
             <KpiTile
               label={status === 'closed' ? 'No vinieron' : 'Por llegar'}
@@ -166,7 +180,7 @@ export default async function NightPage({
         {paid ? (
           <KpiTile
             label='Recaudado'
-            value={formatMoneyShort(metrics.raised)}
+            value={formatMoneyCompact(metrics.raised)}
             hint={`${formatMoney(metrics.raised)}, sin las compras arrepentidas`}
           />
         ) : (
@@ -174,13 +188,11 @@ export default async function NightPage({
             <KpiTile
               label='Primer ingreso'
               value={
-                metrics.firstEntryAt
-                  ? formatNightDate(metrics.firstEntryAt, 'HH:mm')
-                  : '—'
+                metrics.firstEntryAt ? formatTime(metrics.firstEntryAt) : '—'
               }
               hint={
                 metrics.lastEntryAt
-                  ? `Último a las ${formatNightDate(metrics.lastEntryAt, 'HH:mm')}`
+                  ? `Último a las ${formatTime(metrics.lastEntryAt)}`
                   : 'Todavía no entró nadie'
               }
             />
@@ -192,10 +204,13 @@ export default async function NightPage({
         <section className='space-y-1 rounded-xl border border-stroke bg-white p-4 shadow-sm'>
           {status === 'live' && <PaceLabel pace={comparison.pace} />}
           <p className='text-sm text-gray-700'>
-            {status === 'live' && comparison.expected !== null
-              ? `A esta hora, ${previousNightsLabel(comparison.nights)} ${comparison.nights === 1 ? 'iba' : 'iban'} por el ${formatRate(comparison.expected)}; este va por el ${formatRate(attendance)}. ${comparison.nights === 1 ? 'Aquel cerró' : 'Aquellos cerraron, en promedio,'} en el ${formatRate(comparison.finalRate)}.`
-              : `Este evento cerró con ${formatRate(attendance)} de asistencia; ${previousNightsLabel(comparison.nights)} ${comparison.nights === 1 ? 'cerró' : 'cerraron, en promedio,'} en el ${formatRate(comparison.finalRate)}.`}
+            {comparisonText(comparison, status, attendance)}
           </p>
+          {baselineKindNote(comparison) && (
+            <p className='text-xs text-gray-500'>
+              {baselineKindNote(comparison)}
+            </p>
+          )}
         </section>
       )}
 
@@ -212,59 +227,24 @@ export default async function NightPage({
         ) : (
           <EntryCurveChart
             points={curve}
-            stepMinutes={CURVE_STEP_MINUTES}
-            referenceNights={reference?.nights ?? null}
+            stepMinutes={ENTRY_CURVE_STEP_MINUTES}
+            referenceLabel={comparison ? pastDatesText(comparison) : null}
           />
         )}
         {paid && metrics.firstEntryAt && metrics.lastEntryAt && (
           <p className='mt-4 text-xs text-gray-500'>
-            Primer ingreso a las{' '}
-            {formatNightDate(metrics.firstEntryAt, 'HH:mm')} · último a las{' '}
-            {formatNightDate(metrics.lastEntryAt, 'HH:mm')}
+            Primer ingreso a las {formatTime(metrics.firstEntryAt)} · último a
+            las {formatTime(metrics.lastEntryAt)}
           </p>
         )}
       </section>
 
       {metrics.byTicketType.length > 0 && (
-        <section className='space-y-3'>
-          <h2 className='text-sm font-semibold text-gray-900'>
-            Por tipo de entrada
-          </h2>
-          <div className='rounded-xl border border-stroke bg-white shadow-sm'>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Tipo</TableHead>
-                  <TableHead className='text-right'>Entradas</TableHead>
-                  {status !== 'upcoming' && (
-                    <TableHead className='text-right'>Ingresaron</TableHead>
-                  )}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {metrics.byTicketType.map((type) => (
-                  <TableRow key={type.id}>
-                    <TableCell className='whitespace-normal break-words'>
-                      {type.name}
-                    </TableCell>
-                    <TableCell className='text-right tabular-nums'>
-                      {formatCount(type.valid)}
-                    </TableCell>
-                    {status !== 'upcoming' && (
-                      <TableCell className='text-right tabular-nums'>
-                        {formatCount(type.entered)}
-                        <span className='text-gray-500'>
-                          {' · '}
-                          {formatRate(attendanceRate(type))}
-                        </span>
-                      </TableCell>
-                    )}
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        </section>
+        <TicketTypesTable
+          metrics={metrics}
+          paid={paid}
+          showEntries={status !== 'upcoming'}
+        />
       )}
 
       <footer className='space-y-1 text-xs text-gray-500'>
@@ -290,8 +270,149 @@ export default async function NightPage({
             usó un horario de 12 horas.
           </p>
         )}
+        {metrics.entryWindow.endCapped && (
+          <p>
+            El fin cargado está a más de 24 horas del inicio: el evento se
+            cuenta hasta 24 horas después de empezar.
+          </p>
+        )}
       </footer>
     </Shell>
+  );
+}
+
+/** La comparación con las fechas anteriores, con las palabras de admin. */
+function comparisonText(
+  comparison: BoardComparison,
+  status: NightDetail['status'],
+  attendance: string,
+) {
+  const dates = pastDatesText(comparison);
+  const one = comparison.dates === 1;
+  const mean = formatPercent(comparison.attendanceMean);
+  const closedAt = one
+    ? `La fecha anterior cerró en ${mean}.`
+    : `Cerraron, en promedio por fecha, en ${mean}.`;
+  if (status === 'live' && comparison.expected !== null) {
+    return `A esta hora, ${dates} ${one ? 'iba' : 'iban'} por ${formatPercent(comparison.expected)}; este va por ${attendance}. ${closedAt}`;
+  }
+  if (status === 'upcoming') {
+    return `${dates.charAt(0).toUpperCase()}${dates.slice(1)} ${one ? 'tuvo' : 'tuvieron'} ${mean} de asistencia${one ? '' : ', en promedio por fecha'}.`;
+  }
+  return `Este evento ${status === 'closed' ? 'cerró' : 'va'} con ${attendance} de asistencia; ${dates}: ${mean}${one ? '' : ' en promedio por fecha'}.`;
+}
+
+/**
+ * Entradas, ingresos y lo cobrado por tipo (lo mismo que el panel de la
+ * productora): lo de compras sin entradas va en su fila, así la columna suma
+ * lo recaudado.
+ */
+function TicketTypesTable({
+  metrics,
+  paid,
+  showEntries,
+}: {
+  metrics: NightDetail['metrics'];
+  paid: boolean;
+  showEntries: boolean;
+}) {
+  const rows = metrics.byTicketType;
+  const unallocated = paid
+    ? Math.round(metrics.raisedUnallocated * 100) / 100
+    : 0;
+  const { valid, entered } = metrics.tickets;
+  return (
+    <section className='space-y-3'>
+      <div>
+        <h2 className='text-sm font-semibold text-gray-900'>
+          Por tipo de entrada
+        </h2>
+        {paid && (
+          <p className='text-xs text-gray-500'>
+            Lo cobrado de cada compra se reparte entre sus entradas según el
+            precio actual de cada tipo.
+          </p>
+        )}
+      </div>
+      <div className='rounded-xl border border-stroke bg-white shadow-sm'>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Tipo</TableHead>
+              <TableHead className='text-right'>Entradas</TableHead>
+              {showEntries && (
+                <TableHead className='text-right'>Ingresaron</TableHead>
+              )}
+              {paid && <TableHead className='text-right'>Cobrado</TableHead>}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((type) => (
+              <TableRow key={type.id}>
+                <TableCell className='whitespace-normal break-words'>
+                  {type.name}
+                </TableCell>
+                <TableCell className='text-right tabular-nums'>
+                  {formatCount(type.valid)}
+                </TableCell>
+                {showEntries && (
+                  <TableCell className='text-right tabular-nums'>
+                    {formatCount(type.entered)}
+                    <span className='text-gray-500'>
+                      {' · '}
+                      {formatShare(type.entered, type.valid)}
+                    </span>
+                  </TableCell>
+                )}
+                {paid && (
+                  <TableCell className='text-right tabular-nums'>
+                    {formatMoney(type.raised)}
+                  </TableCell>
+                )}
+              </TableRow>
+            ))}
+            {unallocated > 0 && (
+              <TableRow>
+                <TableCell className='whitespace-normal break-words text-gray-600'>
+                  Compras sin entradas
+                </TableCell>
+                <TableCell className='text-right text-gray-600'>-</TableCell>
+                {showEntries && (
+                  <TableCell className='text-right text-gray-600'>-</TableCell>
+                )}
+                <TableCell className='text-right tabular-nums'>
+                  {formatMoney(unallocated)}
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+          {(rows.length > 1 || unallocated > 0) && (
+            <TableFooter>
+              <TableRow>
+                <TableCell className='font-medium'>Total</TableCell>
+                <TableCell className='text-right font-medium tabular-nums'>
+                  {formatCount(valid)}
+                </TableCell>
+                {showEntries && (
+                  <TableCell className='text-right font-medium tabular-nums'>
+                    {formatCount(entered)}
+                    <span className='text-gray-500'>
+                      {' · '}
+                      {formatShare(entered, valid)}
+                    </span>
+                  </TableCell>
+                )}
+                {paid && (
+                  <TableCell className='text-right font-medium tabular-nums'>
+                    {formatMoney(metrics.raised)}
+                  </TableCell>
+                )}
+              </TableRow>
+            </TableFooter>
+          )}
+        </Table>
+      </div>
+    </section>
   );
 }
 

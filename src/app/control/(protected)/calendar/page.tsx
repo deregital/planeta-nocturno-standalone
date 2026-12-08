@@ -22,13 +22,16 @@ import EventDetail, {
   formatEventDate,
 } from '@/app/control/(protected)/calendar/event-detail';
 import EventDetailSheet from '@/app/control/(protected)/calendar/event-detail-sheet';
+import { tenantColor } from '@/components/control/kpis';
+import { Button } from '@/components/ui/button';
 import {
   formatCount,
-  formatMoneyShort,
-  formatRate,
-  tenantColor,
-} from '@/components/control/kpis';
-import { Button } from '@/components/ui/button';
+  formatMoneyCompact,
+  formatPercent,
+  formatShare,
+  nightKeyOf,
+  nightStatus,
+} from '@/lib/night-stats';
 import { cn } from '@/lib/utils';
 import {
   eventPagePath,
@@ -40,12 +43,10 @@ import {
   isPaidNight,
   type MonthSummary,
   monthSummary,
-  nightStatus,
 } from '@/server/control/night-kpis';
 import { getCalendarKpis } from '@/server/control/night-kpis-data';
 import { TENANT_READ_PERMISSIONS } from '@/server/control/tenant-access';
 import { getTenantPublicUrl } from '@/server/control/tenant-public-url';
-import { attendanceRate } from '@/server/services/nightMetrics';
 
 const WEEKDAYS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 /** Cuántas productoras muestra el ranking antes de "ver todas". */
@@ -81,12 +82,12 @@ export default async function ControlCalendarPage({
   const { nights, failedTenants, tenantsWithoutKpis } = calendar;
   const summary = monthSummary(calendar.monthNights, now);
 
+  // Cada evento va en el día de su fecha (ver nightKeyOf: la de las 06:00);
+  // uno que empezó antes de la grilla, en su primer día visible.
   const eventsByDay = new Map<string, CalendarNight[]>();
   for (const event of nights) {
-    // Un evento que empezó antes de la grilla se muestra en su primer día visible.
-    const start =
-      event.startingDate < range.from ? range.from : event.startingDate;
-    const day = formatInTimeZone(start, CALENDAR_TIME_ZONE, 'yyyy-MM-dd');
+    const key = nightKeyOf(event.startingDate);
+    const day = key < days[0] ? days[0] : key;
     eventsByDay.set(day, [...(eventsByDay.get(day) ?? []), event]);
   }
 
@@ -116,7 +117,8 @@ export default async function ControlCalendarPage({
     'MMMM',
     { locale: es },
   );
-  const todayKey = formatInTimeZone(now, CALENDAR_TIME_ZONE, 'yyyy-MM-dd');
+  // Hoy es la fecha de "Hoy": hasta las 06:00, la del día anterior.
+  const todayKey = nightKeyOf(now);
   const daysWithEvents = days.filter((day) => eventsByDay.has(day));
 
   return (
@@ -164,7 +166,7 @@ export default async function ControlCalendarPage({
           <Button asChild variant='ghost' size='sm'>
             <Link
               href={calendarHref(params, {
-                month: formatInTimeZone(now, CALENDAR_TIME_ZONE, 'yyyy-MM'),
+                month: todayKey.slice(0, 7),
                 event: null,
               })}
             >
@@ -349,8 +351,10 @@ function plural(count: number, one: string, many: string) {
 }
 
 /**
- * Lo que pasó y lo que viene en el mes (las noches que empiezan en él), y las
- * productoras ordenadas por entradas.
+ * Lo que pasó y lo que viene en el mes (los eventos que empiezan en él,
+ * agrupados en fechas), y las productoras ordenadas por entradas. La
+ * asistencia es la de las fechas cerradas (ver rangeAttendance): las que
+ * siguen abiertas se cuentan aparte.
  */
 function MonthSummarySection({
   summary,
@@ -363,8 +367,8 @@ function MonthSummarySection({
   tenantBySlug: Map<string, CalendarTenant>;
   showRanking: boolean;
 }) {
-  const { past, upcoming, ranking } = summary;
-  if (past.nights === 0 && upcoming.nights === 0) return null;
+  const { attendance, closed, open, upcoming, ranking } = summary;
+  if (closed.dates + open.dates + upcoming.dates === 0) return null;
   const top = ranking.slice(0, RANKING_TOP);
   const rest = ranking.slice(RANKING_TOP);
   const maxValid = Math.max(1, ...ranking.map((item) => item.valid));
@@ -372,10 +376,10 @@ function MonthSummarySection({
   const row = (item: MonthSummary['ranking'][number], index: number) => {
     const tenant = tenantBySlug.get(item.tenantSlug);
     const details = [
-      plural(item.nights, 'evento', 'eventos'),
+      plural(item.events, 'evento', 'eventos'),
       item.attendance !== null &&
-        `${formatRate(item.attendance)} de asistencia`,
-      item.raised > 0 && `${formatMoneyShort(item.raised)} recaudado`,
+        `${formatPercent(item.attendance)} de asistencia`,
+      item.raised > 0 && `${formatMoneyCompact(item.raised)} recaudado`,
     ].filter(Boolean);
     return (
       <li key={item.tenantSlug} className='flex min-w-0 gap-3 py-2.5'>
@@ -411,6 +415,11 @@ function MonthSummarySection({
     );
   };
 
+  const openNote =
+    open.dates > 0
+      ? `Sin contar ${plural(open.dates, 'fecha que sigue abierta', 'fechas que siguen abiertas')}: ${formatCount(attendance.open.entered)} de ${formatCount(attendance.open.valid)} ingresaron hasta ahora.`
+      : null;
+
   return (
     <section
       aria-label={`Resumen de ${monthName}`}
@@ -420,39 +429,49 @@ function MonthSummarySection({
       )}
     >
       <div className='min-w-0 space-y-3 lg:col-span-3'>
-        {past.nights > 0 && (
+        {closed.dates > 0 ? (
           <SummaryCard
             title={`Lo que pasó en ${monthName}`}
-            subtitle={
-              plural(past.nights, 'evento', 'eventos') +
-              (past.live > 0 ? `, ${formatCount(past.live)} en curso` : '')
-            }
+            subtitle={`${plural(closed.dates, 'fecha terminada', 'fechas terminadas')} · ${plural(closed.events, 'evento', 'eventos')}`}
             figures={[
-              { label: 'Entradas', value: formatCount(past.valid) },
+              {
+                label: 'Entradas',
+                value: formatCount(attendance.closed.valid),
+              },
               {
                 label: 'Asistencia',
-                value: formatRate(past.attendance),
-                hint: `Ingresaron ${formatCount(past.entered)}`,
+                value: formatShare(
+                  attendance.closed.entered,
+                  attendance.closed.valid,
+                ),
+                hint: `Ingresaron ${formatCount(attendance.closed.entered)}`,
               },
-              past.raised > 0 && {
+              closed.raised > 0 && {
                 label: 'Recaudado',
-                value: formatMoneyShort(past.raised),
+                value: formatMoneyCompact(closed.raised),
               },
             ]}
+            note={openNote}
           />
+        ) : (
+          openNote && (
+            <p className='rounded-xl border border-stroke bg-white p-4 text-sm text-gray-600 shadow-sm'>
+              Todavía no terminó ninguna fecha de {monthName}. {openNote}
+            </p>
+          )
         )}
-        {upcoming.nights > 0 && (
+        {upcoming.dates > 0 && (
           <SummaryCard
             title='Lo que viene'
-            subtitle={`${plural(upcoming.nights, 'evento', 'eventos')} hasta fin de ${monthName}`}
+            subtitle={`${plural(upcoming.dates, 'fecha', 'fechas')} · ${plural(upcoming.events, 'evento', 'eventos')} hasta fin de ${monthName}`}
             figures={[
               {
                 label: 'Entradas hasta ahora',
-                value: formatCount(upcoming.valid),
+                value: formatCount(attendance.upcoming.valid),
               },
               upcoming.raised > 0 && {
                 label: 'Recaudado hasta ahora',
-                value: formatMoneyShort(upcoming.raised),
+                value: formatMoneyCompact(upcoming.raised),
               },
             ]}
           />
@@ -464,7 +483,10 @@ function MonthSummarySection({
           <h2 className='text-sm font-semibold text-gray-900'>
             Plataformas del mes
           </h2>
-          <p className='text-xs text-gray-500'>Por entradas de sus eventos</p>
+          <p className='text-xs text-gray-500'>
+            Por entradas de sus eventos. La asistencia, de sus fechas
+            terminadas.
+          </p>
           <ol className='mt-2 divide-y divide-stroke'>{top.map(row)}</ol>
           {rest.length > 0 && (
             <details className='group'>
@@ -492,10 +514,12 @@ function SummaryCard({
   title,
   subtitle,
   figures,
+  note,
 }: {
   title: string;
   subtitle: string;
   figures: (Figure | false)[];
+  note?: string | null;
 }) {
   return (
     <div className='min-w-0 rounded-xl border border-stroke bg-white p-4 shadow-sm'>
@@ -516,6 +540,7 @@ function SummaryCard({
             </div>
           ))}
       </dl>
+      {note && <p className='mt-3 text-xs text-gray-500'>{note}</p>}
     </div>
   );
 }
@@ -564,11 +589,14 @@ function eventStatusLabel(event: CalendarNight) {
 function nightKpis(event: CalendarNight, now: Date) {
   const { metrics } = event;
   if (!metrics) return null;
-  const status = nightStatus(event, metrics.tickets.entered, now);
+  const status = nightStatus(event, now);
   return {
     status,
     valid: metrics.tickets.valid,
-    attendance: status === 'upcoming' ? null : attendanceRate(metrics.tickets),
+    attendance:
+      status === 'upcoming'
+        ? null
+        : formatShare(metrics.tickets.entered, metrics.tickets.valid),
     raised: isPaidNight(metrics) ? metrics.raised : null,
   };
 }
@@ -594,8 +622,8 @@ function EventChip({
     ? [
         `${formatCount(kpis.valid)} ${large ? 'entradas' : 'ent.'}`,
         kpis.attendance !== null &&
-          `${formatRate(kpis.attendance)}${large ? ' asistencia' : ''}`,
-        kpis.raised !== null && formatMoneyShort(kpis.raised),
+          `${kpis.attendance}${large ? ' asistencia' : ''}`,
+        kpis.raised !== null && formatMoneyCompact(kpis.raised),
       ]
         .filter(Boolean)
         .join(' · ')

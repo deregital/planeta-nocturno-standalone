@@ -1,214 +1,99 @@
 import {
-  attendanceRate,
+  addDays,
+  ENTRY_CURVE_STEP_MINUTES,
+  ENTRY_WINDOW_HOURS_AFTER_END,
+  type EventDates,
+  expectedAt,
+  type NightBaseline,
+  nightKeyOf,
+  nightKeyStart,
+  nightSchedule,
+  type NightStatus,
+  nightStatus,
+  paceOf,
+  percentOf,
+  type RangeAttendance,
+  rangeAttendance,
+} from '@/lib/night-stats';
+import {
+  entryCurve as moduleEntryCurve,
   type NightMetrics,
   sumNightMetrics,
 } from '@/server/services/nightMetrics';
 
 /**
- * Las cuentas de /control (el admin de una instalación) sobre las métricas de
- * la noche: qué noches van en "Esta noche", en qué estado está cada una, cómo
- * viene contra las noches anteriores de su productora y los totales del mes.
- * Todo sale de `NightMetrics`, así que da lo mismo que Pluto y que el panel de
- * cada productora. Acá no hay consultas: se prueban sin base.
+ * Las cuentas de /control (el admin de una instalación) sobre las métricas
+ * compartidas: qué eventos van en "Hoy", cómo viene cada uno contra sus
+ * fechas anteriores y los totales del mes. Las definiciones (la fecha de un
+ * evento, su estado, el ritmo, la asistencia de un rango, los porcentajes)
+ * son las de '@/lib/night-stats', las mismas del panel de cada productora y
+ * de Pluto. Acá no hay consultas: se prueba sin base.
  */
-
-/** "Esta noche" muestra las que empiezan en las próximas horas… */
-export const BOARD_HOURS_AHEAD = 18;
-/** …y las que terminaron hace poco (para mirarlas a la mañana siguiente). */
-export const BOARD_HOURS_AFTER_END = 8;
-/**
- * Una noche dura a lo sumo esto para el tablero: un fin mal cargado (el mes
- * equivocado) no la deja "en curso" por semanas. Pluto usa el mismo tope.
- */
-export const MAX_NIGHT_HOURS = 24;
-
-/** Con cuántas noches anteriores se arma "lo esperado", como mucho. */
-export const REFERENCE_MAX_NIGHTS = 6;
-/** Cuánto para atrás se buscan esas noches. */
-export const REFERENCE_LOOKBACK_DAYS = 120;
-/** Noches más chicas o casi vacías (pruebas) no sirven para comparar. */
-export const REFERENCE_MIN_VALID = 30;
-export const REFERENCE_MIN_ATTENDANCE = 10;
-/** La curva esperada va de 6 h antes del inicio a 18 h después, cada 10 min. */
-export const CURVE_FROM_MIN = -6 * 60;
-export const CURVE_TO_MIN = 18 * 60;
-export const CURVE_STEP_MIN = 10;
 
 const HOUR_MS = 3_600_000;
-const MINUTE_MS = 60_000;
+const STEP_MS = ENTRY_CURVE_STEP_MINUTES * 60_000;
 
-export type NightSchedule = { startingDate: string; endingDate: string };
+export { type NightStatus, nightStatus };
 
 /**
- * - `upcoming`: todavía no empezó y nadie entró.
- * - `live`: empezó (o ya entró gente) y no terminó.
- * - `closed`: pasó su fin (con el tope de MAX_NIGHT_HOURS).
+ * Si el evento va en "Hoy" a `now`: los de la fecha de hoy (la del día en
+ * Argentina, que cambia a las 06:00: ver nightKeyOf), en el estado que
+ * estén, y los de otra fecha que siguen abiertos (`live` o `after`).
  */
-export type NightStatus = 'upcoming' | 'live' | 'closed';
-
-/** El fin de la noche para el tablero: el cargado, con el tope de MAX_NIGHT_HOURS. */
-export function boardNightEnd({ startingDate, endingDate }: NightSchedule) {
-  const start = new Date(startingDate).getTime();
-  const end = new Date(endingDate).getTime();
-  const capped = start + MAX_NIGHT_HOURS * HOUR_MS;
-  return new Date(end > start ? Math.min(end, capped) : capped);
-}
-
-export function nightStatus(
-  schedule: NightSchedule,
-  entered: number,
-  now: Date,
-): NightStatus {
-  if (now > boardNightEnd(schedule)) return 'closed';
-  if (now >= new Date(schedule.startingDate) || entered > 0) return 'live';
-  return 'upcoming';
-}
-
-/** Si la noche va en "Esta noche" a esta hora. */
-export function isOnBoard(schedule: NightSchedule, now: Date) {
-  const start = new Date(schedule.startingDate).getTime();
+export function isOnBoard(event: EventDates, now: Date) {
+  const { start } = nightSchedule(event);
+  if (start === null) return false;
+  const status = nightStatus(event, now);
   return (
-    start <= now.getTime() + BOARD_HOURS_AHEAD * HOUR_MS &&
-    boardNightEnd(schedule).getTime() >=
-      now.getTime() - BOARD_HOURS_AFTER_END * HOUR_MS
+    status === 'live' ||
+    status === 'after' ||
+    nightKeyOf(start) === nightKeyOf(now)
   );
 }
 
 /**
- * El rango para pedir la agenda del tablero, con margen: la agenda se guarda
- * unos minutos y después se filtra con `isOnBoard` a la hora de cada vuelta.
+ * El rango para pedir la agenda de "Hoy": desde el comienzo de la fecha de
+ * hoy (o antes, para los abiertos de otra fecha) hasta el de la siguiente.
+ * La agenda se guarda unos minutos y después se filtra con `isOnBoard`.
  */
-export function boardAgendaRange(now: Date, marginMinutes = 15) {
-  const margin = marginMinutes * MINUTE_MS;
+export function boardAgendaRange(now: Date) {
+  const today = nightKeyOf(now);
+  const todayStart = nightKeyStart(today).getTime();
+  const openSince = now.getTime() - ENTRY_WINDOW_HOURS_AFTER_END * HOUR_MS;
   return {
-    from: new Date(
-      now.getTime() - BOARD_HOURS_AFTER_END * HOUR_MS - margin,
-    ).toISOString(),
-    to: new Date(
-      now.getTime() + BOARD_HOURS_AHEAD * HOUR_MS + margin,
-    ).toISOString(),
+    from: new Date(Math.min(todayStart, openSince)).toISOString(),
+    to: new Date(nightKeyStart(addDays(today, 1)).getTime() - 1).toISOString(),
   };
 }
 
-/** Lo que se esperaba según las noches anteriores de la productora. */
-export type ReferenceCurve = {
-  /** Cuántas noches anteriores entran en el promedio. */
-  nights: number;
-  /** Con qué asistencia cerraron, en promedio (0 a 100). */
-  finalRate: number;
-  /**
-   * La asistencia promedio (0 a 100) a cada paso desde el inicio: el primero
-   * es CURVE_FROM_MIN y cada uno suma CURVE_STEP_MIN.
-   */
-  rates: number[];
-};
-
-const CURVE_STEPS = (CURVE_TO_MIN - CURVE_FROM_MIN) / CURVE_STEP_MIN + 1;
-
-/** Si una noche anterior sirve para comparar: fechas bien cargadas y gente. */
-export function isUsableReference(metrics: NightMetrics) {
-  return (
-    metrics.event.startingDate !== null &&
-    metrics.entryWindow.fallback === null &&
-    metrics.tickets.valid >= REFERENCE_MIN_VALID &&
-    attendanceRate(metrics.tickets) >= REFERENCE_MIN_ATTENDANCE
-  );
-}
-
 /**
- * Qué parte de las entradas ya había ingresado a cada paso desde el inicio
- * (0 a 100), según la curva por minuto de la noche.
- */
-export function attendanceCurve(metrics: NightMetrics) {
-  const start = new Date(metrics.event.startingDate!).getTime();
-  const rates = new Array<number>(CURVE_STEPS).fill(0);
-  if (metrics.tickets.valid === 0) return rates;
-
-  const minutes = metrics.entriesPerMinute
-    .map((point) => ({
-      offset: (new Date(point.minute).getTime() - start) / MINUTE_MS,
-      entries: point.entries,
-    }))
-    .sort((a, b) => a.offset - b.offset);
-
-  let index = 0;
-  let cumulative = 0;
-  for (let step = 0; step < CURVE_STEPS; step++) {
-    const offset = CURVE_FROM_MIN + step * CURVE_STEP_MIN;
-    while (index < minutes.length && minutes[index].offset <= offset) {
-      cumulative += minutes[index].entries;
-      index++;
-    }
-    rates[step] = (cumulative / metrics.tickets.valid) * 100;
-  }
-  return rates;
-}
-
-/**
- * El promedio de las noches anteriores que sirven, de la más nueva a la más
- * vieja y hasta REFERENCE_MAX_NIGHTS. `null` si no hay ninguna.
- */
-export function buildReferenceCurve(
-  previous: NightMetrics[],
-): ReferenceCurve | null {
-  const usable = previous
-    .filter(isUsableReference)
-    .sort((a, b) => b.event.startingDate!.localeCompare(a.event.startingDate!))
-    .slice(0, REFERENCE_MAX_NIGHTS);
-  if (usable.length === 0) return null;
-
-  const rates = new Array<number>(CURVE_STEPS).fill(0);
-  for (const metrics of usable) {
-    attendanceCurve(metrics).forEach((rate, step) => {
-      rates[step] += rate / usable.length;
-    });
-  }
-  const finalRate =
-    usable.reduce((sum, metrics) => sum + attendanceRate(metrics.tickets), 0) /
-    usable.length;
-
-  return { nights: usable.length, finalRate, rates };
-}
-
-/** La asistencia esperada a tantos minutos del inicio (interpolada). */
-export function expectedRateAt(
-  curve: ReferenceCurve,
-  minutesSinceStart: number,
-) {
-  const position = (minutesSinceStart - CURVE_FROM_MIN) / CURVE_STEP_MIN;
-  if (position <= 0) return curve.rates[0];
-  if (position >= curve.rates.length - 1) return curve.rates.at(-1)!;
-  const lower = Math.floor(position);
-  const weight = position - lower;
-  return curve.rates[lower] * (1 - weight) + curve.rates[lower + 1] * weight;
-}
-
-/**
- * - `ahead` / `behind`: va más rápido o más lento que las noches anteriores.
+ * - `ahead` / `behind`: va más rápido o más lento que sus fechas anteriores.
  * - `onTrack`: parecido (menos de 3 puntos o del 10 % de lo esperado).
  * - `tooEarly`: las dos cuentas son tan chicas que comparar es ruido.
+ * Se compara lo que se muestra: los dos porcentajes ya redondeados.
  */
 export type PaceKind = 'ahead' | 'onTrack' | 'behind' | 'tooEarly';
 
-export const PACE_MIN_RATE = 5;
+export const PACE_MIN_PERCENT = 5;
 
-export function paceOf(current: number, expected: number): PaceKind {
-  if (Math.max(current, expected) < PACE_MIN_RATE) return 'tooEarly';
+export function paceKind(current: number, expected: number): PaceKind {
+  if (Math.max(current, expected) < PACE_MIN_PERCENT) return 'tooEarly';
   const difference = current - expected;
   if (Math.abs(difference) < Math.max(3, expected * 0.1)) return 'onTrack';
   return difference > 0 ? 'ahead' : 'behind';
 }
 
-/** Si la noche cobra entradas: si no, no se muestra el recaudado. */
+/** Si el evento cobra entradas: si no, no se muestra lo recaudado. */
 export function isPaidNight(metrics: Pick<NightMetrics, 'tickets' | 'raised'>) {
   return metrics.tickets.sold > 0 || metrics.raised > 0;
 }
 
-/** Lo que una tarjeta de "Esta noche" muestra de una noche con datos. */
+/** Lo que una tarjeta de "Hoy" muestra de un evento con datos. */
 export type BoardNightNumbers = {
   valid: number;
   entered: number;
   pending: number;
+  /** Ingresaron sobre entradas, entero (ver percentOf). */
   attendance: number;
   sold: number;
   raised: number;
@@ -217,22 +102,12 @@ export type BoardNightNumbers = {
   lastEntryAt: string | null;
 };
 
-export type BoardComparison = {
-  /** Contra cuántas noches anteriores. */
-  nights: number;
-  /** En una noche en curso: lo esperado a esta hora (0 a 100). */
-  expected: number | null;
-  pace: PaceKind | null;
-  /** Con qué asistencia cerraron las anteriores, en promedio. */
-  finalRate: number;
-};
-
 export function boardNumbers(metrics: NightMetrics): BoardNightNumbers {
   return {
     valid: metrics.tickets.valid,
     entered: metrics.tickets.entered,
     pending: metrics.tickets.pending,
-    attendance: attendanceRate(metrics.tickets),
+    attendance: percentOf(metrics.tickets.entered, metrics.tickets.valid),
     sold: metrics.tickets.sold,
     raised: metrics.raised,
     paid: isPaidNight(metrics),
@@ -241,195 +116,240 @@ export function boardNumbers(metrics: NightMetrics): BoardNightNumbers {
   };
 }
 
-export function compareWithReference(
-  metrics: NightMetrics,
+/** Cómo viene un evento contra sus fechas anteriores (ver getBaseline). */
+export type BoardComparison = {
+  /** Con cuántas fechas anteriores se compara. */
+  dates: number;
+  /** Si son del mismo tipo (sólo invitaciones, o con venta). */
+  sameKind: boolean;
+  invitationOnly: boolean;
+  /** En vivo: qué porcentaje de las entradas se esperaba adentro a esta hora. */
+  expected: number | null;
+  pace: PaceKind | null;
+  /** La asistencia de esas fechas, promedio por fecha (0 a 100, sin redondear). */
+  attendanceMean: number;
+};
+
+/**
+ * La comparación de un evento, con la misma cuenta que el panel de la
+ * productora: `paceOf` sobre la curva de sus fechas anteriores, sólo con el
+ * evento en curso. `null` sin fechas para comparar.
+ */
+export function compareWithBaseline(
+  tickets: { valid: number; entered: number },
   status: NightStatus,
-  reference: ReferenceCurve | null,
-  now: Date,
+  baseline: NightBaseline | null,
+  startsAt: string | null,
+  asOf: Date,
 ): BoardComparison | null {
-  if (!reference || status === 'upcoming' || !metrics.event.startingDate) {
-    return null;
-  }
-  if (status === 'closed') {
-    return {
-      nights: reference.nights,
-      expected: null,
-      pace: null,
-      finalRate: reference.finalRate,
-    };
-  }
-  const minutes =
-    (now.getTime() - new Date(metrics.event.startingDate).getTime()) /
-    MINUTE_MS;
-  const expected = expectedRateAt(reference, minutes);
+  if (!baseline?.attendance || baseline.dates.length === 0) return null;
+  const pace =
+    status === 'live' ? paceOf(baseline, tickets, startsAt, asOf) : null;
+  const expected = pace ? percentOf(pace.expectedShare, 1) : null;
   return {
-    nights: reference.nights,
+    dates: baseline.dates.length,
+    sameKind: baseline.sameKind,
+    invitationOnly: baseline.invitationOnly,
     expected,
-    pace: paceOf(attendanceRate(metrics.tickets), expected),
-    finalRate: reference.finalRate,
+    pace:
+      expected === null
+        ? null
+        : paceKind(percentOf(tickets.entered, tickets.valid), expected),
+    attendanceMean: baseline.attendance.mean,
   };
 }
 
 export type BoardTotals = {
+  /** Eventos en "Hoy" con datos, por estado. */
   nights: number;
   live: number;
+  after: number;
   upcoming: number;
   closed: number;
   tenants: number;
-  valid: number;
-  entered: number;
-  /** Las que todavía pueden llegar: de noches en curso o por empezar. */
+  /**
+   * Adentro, por llegar y asistencia: sólo de los eventos en curso (`live`).
+   * Los que terminaron o todavía no empezaron no suman.
+   */
+  inside: number;
   pending: number;
-  /** Asistencia de las noches que ya empezaron. */
-  attendance: number;
-  /** Lo que ya entró en las noches en curso. */
-  insideLive: number;
+  liveValid: number;
+  /** `null` sin eventos en curso. */
+  attendance: number | null;
+  /** Las entradas de los eventos que todavía no empezaron, aparte. */
+  upcomingValid: number;
 };
 
-/** Los totales de la instalación para "Esta noche" (sólo noches con datos). */
+/** Los totales de la instalación para "Hoy" (sólo eventos con datos). */
 export function boardTotals(
   nights: { tenantSlug: string; status: NightStatus; metrics: NightMetrics }[],
 ): BoardTotals {
   const by = (status: NightStatus) =>
     nights.filter((night) => night.status === status);
-  const all = sumNightMetrics(nights.map((night) => night.metrics));
-  const started = sumNightMetrics(
-    nights
-      .filter((night) => night.status !== 'upcoming')
-      .map((night) => night.metrics),
-  );
-  const open = sumNightMetrics(
-    nights
-      .filter((night) => night.status !== 'closed')
-      .map((night) => night.metrics),
-  );
   const live = sumNightMetrics(by('live').map((night) => night.metrics));
+  const upcoming = sumNightMetrics(
+    by('upcoming').map((night) => night.metrics),
+  );
 
   return {
     nights: nights.length,
     live: by('live').length,
+    after: by('after').length,
     upcoming: by('upcoming').length,
     closed: by('closed').length,
     tenants: new Set(nights.map((night) => night.tenantSlug)).size,
-    valid: all.tickets.valid,
-    entered: all.tickets.entered,
-    pending: open.tickets.pending,
-    attendance: attendanceRate(started.tickets),
-    insideLive: live.tickets.entered,
+    inside: live.tickets.entered,
+    pending: live.tickets.pending,
+    liveValid: live.tickets.valid,
+    attendance:
+      by('live').length > 0
+        ? percentOf(live.tickets.entered, live.tickets.valid)
+        : null,
+    upcomingValid: upcoming.tickets.valid,
   };
 }
 
 const STATUS_ORDER: Record<NightStatus, number> = {
   live: 0,
   upcoming: 1,
-  closed: 2,
+  after: 2,
+  closed: 3,
 };
 
 /**
- * Orden del tablero: en curso y por empezar por hora de inicio; las
- * terminadas, la más reciente primero.
+ * Orden de "Hoy": en curso y por empezar por hora de inicio; los que
+ * terminaron, el más reciente primero.
  */
 export function compareBoardNights(
-  a: { status: NightStatus; schedule: NightSchedule },
-  b: { status: NightStatus; schedule: NightSchedule },
+  a: { status: NightStatus; schedule: EventDates },
+  b: { status: NightStatus; schedule: EventDates },
 ) {
   if (a.status !== b.status) {
     return STATUS_ORDER[a.status] - STATUS_ORDER[b.status];
   }
-  if (a.status === 'closed') {
-    return (
-      boardNightEnd(b.schedule).getTime() - boardNightEnd(a.schedule).getTime()
-    );
+  const { start: startA, end: endA } = nightSchedule(a.schedule);
+  const { start: startB, end: endB } = nightSchedule(b.schedule);
+  if (a.status === 'after' || a.status === 'closed') {
+    return (endB ?? '').localeCompare(endA ?? '');
   }
-  return a.schedule.startingDate.localeCompare(b.schedule.startingDate);
+  return (startA ?? '').localeCompare(startB ?? '');
 }
 
-export type PeriodTotals = {
-  nights: number;
-  /** Cuántas de esas noches siguen en curso. */
-  live: number;
+/** Una fecha de una productora en el mes: todos sus eventos juntos. */
+export type MonthDate = {
+  tenantSlug: string;
+  key: string;
+  status: NightStatus;
+  events: number;
   valid: number;
   entered: number;
-  attendance: number;
   raised: number;
 };
 
-/** El estado de una noche a partir de sus métricas (sin fin: dura el tope). */
-export function metricsStatus(metrics: NightMetrics, now: Date): NightStatus {
-  const startingDate = metrics.event.startingDate!;
-  return nightStatus(
-    { startingDate, endingDate: metrics.event.endingDate ?? startingDate },
-    metrics.tickets.entered,
-    now,
-  );
+/**
+ * Las fechas de cada productora (por nightKey), con su estado: el de todos
+ * sus eventos juntos (ver nightStatus). Los eventos sin fechas no van.
+ */
+export function monthDates(
+  nights: { tenantSlug: string; metrics: NightMetrics }[],
+  now: Date,
+): MonthDate[] {
+  const byKey = new Map<
+    string,
+    { tenantSlug: string; key: string; list: NightMetrics[] }
+  >();
+  for (const { tenantSlug, metrics } of nights) {
+    if (!metrics.nightKey) continue;
+    const id = `${tenantSlug}:${metrics.nightKey}`;
+    const date = byKey.get(id) ?? {
+      tenantSlug,
+      key: metrics.nightKey,
+      list: [],
+    };
+    date.list.push(metrics);
+    byKey.set(id, date);
+  }
+  return [...byKey.values()]
+    .map(({ tenantSlug, key, list }) => {
+      const totals = sumNightMetrics(list);
+      return {
+        tenantSlug,
+        key,
+        status: nightStatus(
+          list.map((metrics) => metrics.event),
+          now,
+        ),
+        events: list.length,
+        valid: totals.tickets.valid,
+        entered: totals.tickets.entered,
+        raised: totals.raised,
+      };
+    })
+    .sort(
+      (a, b) =>
+        a.key.localeCompare(b.key) || a.tenantSlug.localeCompare(b.tenantSlug),
+    );
 }
 
-function periodTotals(list: NightMetrics[], now: Date): PeriodTotals {
-  const totals = sumNightMetrics(list);
-  return {
-    nights: list.length,
-    live: list.filter((metrics) => metricsStatus(metrics, now) === 'live')
-      .length,
-    valid: totals.tickets.valid,
-    entered: totals.tickets.entered,
-    attendance: attendanceRate(totals.tickets),
-    raised: totals.raised,
-  };
-}
+/** Lo que suman las fechas de un estado (cuántas, eventos y recaudado). */
+export type MonthPart = { dates: number; events: number; raised: number };
 
 export type TenantRanking = {
   tenantSlug: string;
-  nights: number;
-  /** Entradas de todas las noches del mes, hechas y por venir. */
+  events: number;
+  /** Entradas de todos sus eventos del mes, hechos y por venir. */
   valid: number;
-  /** Asistencia de las noches que ya empezaron; `null` si ninguna empezó. */
+  /** Asistencia de sus fechas cerradas (rangeAttendance); `null` sin ninguna. */
   attendance: number | null;
   raised: number;
 };
 
 export type MonthSummary = {
-  /** Las noches del mes que ya empezaron (también las que siguen en curso). */
-  past: PeriodTotals;
-  /** Las que todavía no: lo vendido hasta ahora. */
-  upcoming: PeriodTotals;
+  /** La asistencia del mes: sólo las fechas cerradas (ver rangeAttendance). */
+  attendance: RangeAttendance;
+  closed: MonthPart;
+  /** En curso o recién terminadas (`live` o `after`): todavía cambian. */
+  open: MonthPart;
+  upcoming: MonthPart;
   ranking: TenantRanking[];
 };
 
+function partOf(dates: MonthDate[]): MonthPart {
+  return {
+    dates: dates.length,
+    events: dates.reduce((sum, date) => sum + date.events, 0),
+    raised: dates.reduce((sum, date) => sum + date.raised, 0),
+  };
+}
+
 /**
- * El resumen de un mes: las noches que empiezan dentro de él (como cuentan los
- * rangos en todas las pantallas), separadas en lo que pasó y lo que viene, y
- * las productoras ordenadas por entradas.
+ * El resumen de un mes: los eventos que empiezan dentro de él (de las 06:00
+ * del día 1 a las 06:00 del día 1 siguiente), agrupados en fechas. La
+ * asistencia es la de las fechas cerradas; las abiertas y las que vienen se
+ * cuentan aparte. Las productoras van ordenadas por entradas.
  */
 export function monthSummary(
   nights: { tenantSlug: string; metrics: NightMetrics }[],
   now: Date,
 ): MonthSummary {
-  const started = (night: { metrics: NightMetrics }) =>
-    metricsStatus(night.metrics, now) !== 'upcoming';
-  const dated = nights.filter((night) => night.metrics.event.startingDate);
+  const dates = monthDates(nights, now);
 
-  const byTenant = new Map<string, typeof dated>();
-  for (const night of dated) {
-    byTenant.set(night.tenantSlug, [
-      ...(byTenant.get(night.tenantSlug) ?? []),
-      night,
+  const byTenant = new Map<string, MonthDate[]>();
+  for (const date of dates) {
+    byTenant.set(date.tenantSlug, [
+      ...(byTenant.get(date.tenantSlug) ?? []),
+      date,
     ]);
   }
   const ranking = [...byTenant.entries()]
     .map(([tenantSlug, list]): TenantRanking => {
-      const all = sumNightMetrics(list.map((night) => night.metrics));
-      const done = list.filter(started);
+      const { closed } = rangeAttendance(list);
       return {
         tenantSlug,
-        nights: list.length,
-        valid: all.tickets.valid,
-        attendance:
-          done.length > 0
-            ? attendanceRate(
-                sumNightMetrics(done.map((night) => night.metrics)).tickets,
-              )
-            : null,
-        raised: all.raised,
+        events: list.reduce((sum, date) => sum + date.events, 0),
+        valid: list.reduce((sum, date) => sum + date.valid, 0),
+        attendance: closed.dates > 0 ? closed.percent : null,
+        raised: list.reduce((sum, date) => sum + date.raised, 0),
       };
     })
     .sort(
@@ -440,64 +360,76 @@ export function monthSummary(
     );
 
   return {
-    past: periodTotals(
-      dated.filter(started).map((night) => night.metrics),
-      now,
+    attendance: rangeAttendance(dates),
+    closed: partOf(dates.filter((date) => date.status === 'closed')),
+    open: partOf(
+      dates.filter((date) => date.status === 'live' || date.status === 'after'),
     ),
-    upcoming: periodTotals(
-      dated.filter((night) => !started(night)).map((night) => night.metrics),
-      now,
-    ),
+    upcoming: partOf(dates.filter((date) => date.status === 'upcoming')),
     ranking,
   };
 }
 
-/** La curva de ingresos de una noche, acumulada cada `stepMinutes`. */
-export function entryCurve(
-  metrics: NightMetrics,
-  reference: ReferenceCurve | null,
-  stepMinutes = 10,
-) {
-  const points = metrics.entriesPerMinute;
-  if (points.length === 0 || !metrics.event.startingDate) return [];
+export type EntryCurvePoint = {
+  at: string;
+  entries: number;
+  cumulative: number;
+  /** Cuántos se esperaban adentro al final del tramo; `null` sin comparación. */
+  expected: number | null;
+};
 
-  const step = stepMinutes * MINUTE_MS;
-  const start = new Date(metrics.event.startingDate).getTime();
-  const first = new Date(points[0].minute).getTime();
-  const last = new Date(points.at(-1)!.minute).getTime();
-  const from = Math.floor(Math.min(first, start) / step) * step;
-  const to = Math.ceil((last + MINUTE_MS) / step) * step;
+/**
+ * La curva de ingresos de un evento por tramos de ENTRY_CURVE_STEP_MINUTES
+ * desde su inicio (los mismos tramos del panel de la productora), acumulada,
+ * con lo esperado según sus fechas anteriores (`expectedAt` por sus
+ * entradas). Con `until` (un evento en curso) llega hasta ese momento aunque
+ * no haya entrado nadie.
+ */
+export function entryCurvePoints(
+  metrics: Pick<NightMetrics, 'entriesPerMinute' | 'tickets'>,
+  startsAt: string,
+  baseline: Pick<NightBaseline, 'curve' | 'dates'> | null,
+  until: string | null = null,
+): EntryCurvePoint[] {
+  const { perStep } = moduleEntryCurve(metrics.entriesPerMinute, startsAt);
+  const base = new Date(startsAt).getTime();
+  const indexes = perStep.map(
+    (step) => step.offsetMinutes / ENTRY_CURVE_STEP_MINUTES,
+  );
+  if (until && new Date(until).getTime() > base) {
+    indexes.push(Math.floor((new Date(until).getTime() - base) / STEP_MS));
+  }
+  if (indexes.length === 0) return [];
+  const reference =
+    baseline && baseline.dates.length > 0 && metrics.tickets.valid > 0
+      ? baseline
+      : null;
+  if (reference) indexes.push(0);
 
-  const curve: {
-    at: string;
-    entries: number;
-    cumulative: number;
-    expected: number | null;
-  }[] = [];
-  let index = 0;
+  const entriesAt = new Map(
+    perStep.map((step) => [
+      step.offsetMinutes / ENTRY_CURVE_STEP_MINUTES,
+      step.entries,
+    ]),
+  );
+  const first = Math.min(...indexes);
+  const last = Math.max(...indexes);
+  const points: EntryCurvePoint[] = [];
   let cumulative = 0;
-  for (let bucket = from; bucket < to; bucket += step) {
-    let entries = 0;
-    while (
-      index < points.length &&
-      new Date(points[index].minute).getTime() < bucket + step
-    ) {
-      entries += points[index].entries;
-      index++;
-    }
+  for (let index = first; index <= last; index++) {
+    const entries = entriesAt.get(index) ?? 0;
     cumulative += entries;
-    const end = bucket + step;
-    curve.push({
-      at: new Date(bucket).toISOString(),
+    points.push({
+      at: new Date(base + index * STEP_MS).toISOString(),
       entries,
       cumulative,
       expected: reference
         ? Math.round(
-            (expectedRateAt(reference, (end - start) / MINUTE_MS) / 100) *
+            expectedAt(reference, (index + 1) * ENTRY_CURVE_STEP_MINUTES) *
               metrics.tickets.valid,
           )
         : null,
     });
   }
-  return curve;
+  return points;
 }

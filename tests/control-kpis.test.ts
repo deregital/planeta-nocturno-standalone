@@ -1,8 +1,9 @@
 /**
- * Las cuentas de /control sobre las métricas de la noche (night-kpis.ts): qué
- * noches van en "Hoy" y en qué estado, lo esperado según las noches
- * anteriores, los totales del tablero y del mes, y el caché de la agenda. Sin
- * base: las métricas se arman a mano.
+ * Las cuentas de /control sobre las métricas compartidas (night-kpis.ts): qué
+ * eventos van en "Hoy" y en qué estado, el ritmo contra las fechas
+ * anteriores (con la misma cuenta del panel de la productora), los totales de
+ * "Hoy" y del mes, la fecha de las 06:00 en el calendario, la curva y el
+ * caché de la agenda. Sin base: las métricas se arman a mano.
  *
  *   npm run test:control-kpis
  */
@@ -12,33 +13,46 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import {
-  boardNightEnd,
-  boardTotals,
-  buildReferenceCurve,
-  compareBoardNights,
-  compareWithReference,
-  CURVE_FROM_MIN,
-  CURVE_STEP_MIN,
-  entryCurve,
-  expectedRateAt,
-  isOnBoard,
-  isPaidNight,
-  monthSummary,
+  monthGrid,
+  monthRange,
+} from '@/app/control/(protected)/calendar/calendar-params';
+import { hourTicks, niceTicks } from '@/components/control/nice-ticks';
+import {
+  type NightBaseline,
+  nightKeyOf,
+  nightKeyStart,
   nightStatus,
   paceOf,
-  type ReferenceCurve,
+  percentOf,
+  rangeAttendance,
+} from '@/lib/night-stats';
+import {
+  boardAgendaRange,
+  boardTotals,
+  compareBoardNights,
+  compareWithBaseline,
+  entryCurvePoints,
+  isOnBoard,
+  isPaidNight,
+  monthDates,
+  monthSummary,
+  paceKind,
 } from '@/server/control/night-kpis';
-import { hourTicks, niceTicks } from '@/components/control/nice-ticks';
+import { entryCurve } from '@/server/services/nightMetrics';
 import { createTtlCache } from '@/server/utils/ttl-cache';
 
-const NOW = new Date('2026-12-05T03:00:00.000Z'); // 00:00 en Argentina
+// Viernes 4/12 a las 22:00 en Argentina: la fecha de hoy es el 4/12 hasta
+// las 06:00 del sábado.
+const NOW = new Date('2026-12-05T01:00:00.000Z');
 const HOUR = 3_600_000;
 const iso = (offsetHours: number, from = NOW) =>
   new Date(from.getTime() + offsetHours * HOUR).toISOString();
+/** Una hora de Argentina (UTC−3) como ISO. */
+const ar = (local: string) => new Date(`${local}:00.000-03:00`).toISOString();
 
 let nextId = 0;
 
-/** Métricas de una noche: `curve` son [minutos desde el inicio, ingresos]. */
+/** Métricas de un evento: `curve` son [minutos desde el inicio, ingresos]. */
 function night({
   start = iso(-1),
   end = iso(5, new Date(start)),
@@ -47,7 +61,6 @@ function night({
   raised = 0,
   curve = [],
   scannedOutsideWindow = 0,
-  fallback = null,
 }: {
   start?: string;
   end?: string | null;
@@ -56,23 +69,25 @@ function night({
   raised?: number;
   curve?: [number, number][];
   scannedOutsideWindow?: number;
-  fallback?: NightMetrics['entryWindow']['fallback'];
 } = {}): NightMetrics {
   nextId += 1;
   const entered = curve.reduce((sum, [, entries]) => sum + entries, 0);
   const minute = (offset: number) =>
     new Date(new Date(start).getTime() + offset * 60_000).toISOString();
+  const event = {
+    id: `event-${nextId}`,
+    slug: `evento-${nextId}`,
+    name: `Evento ${nextId}`,
+    startingDate: start,
+    endingDate: end,
+    inviteCondition: 'TRADITIONAL' as const,
+  };
   return {
-    event: {
-      id: `event-${nextId}`,
-      slug: `noche-${nextId}`,
-      name: `Noche ${nextId}`,
-      startingDate: start,
-      endingDate: end,
-      inviteCondition: 'TRADITIONAL',
-    },
+    event,
     asOf: NOW.toISOString(),
-    entryWindow: { from: null, to: null, fallback },
+    nightKey: nightKeyOf(start),
+    status: nightStatus(event, NOW),
+    entryWindow: { from: null, to: null, fallback: null, endCapped: false },
     tickets: {
       valid,
       sold,
@@ -83,6 +98,7 @@ function night({
     organizers: { valid: 5, entered: 3 },
     unpaid: { mercadoPago: 0, transfer: 0, checkout: 0, other: 0 },
     raised,
+    raisedUnallocated: 0,
     firstEntryAt: curve.length ? minute(curve[0][0]) : null,
     lastEntryAt: curve.length ? minute(curve.at(-1)![0]) : null,
     byTicketType: [],
@@ -95,357 +111,476 @@ function night({
   };
 }
 
-const schedule = (startHours: number, endHours: number) => ({
-  startingDate: iso(startHours),
-  endingDate: iso(endHours),
+const schedule = (startingDate: string, endingDate: string) => ({
+  startingDate,
+  endingDate,
 });
 
-describe('estado del evento y qué va en "Hoy"', () => {
-  it('el fin es el cargado, con un tope de 24 h desde el inicio', () => {
-    assert.equal(boardNightEnd(schedule(-1, 5)).toISOString(), iso(5));
-    // El mes mal cargado: termina "en enero".
-    assert.equal(boardNightEnd(schedule(-1, 24 * 30)).toISOString(), iso(23));
-    // Un fin que no es posterior al inicio tampoco sirve.
-    assert.equal(boardNightEnd(schedule(-1, -2)).toISOString(), iso(23));
-  });
-
-  it('por empezar, en curso o terminada según la hora y los ingresos', () => {
-    assert.equal(nightStatus(schedule(2, 8), 0, NOW), 'upcoming');
-    assert.equal(nightStatus(schedule(-1, 5), 0, NOW), 'live');
-    // Abrieron la puerta antes de hora: ya está en curso.
-    assert.equal(nightStatus(schedule(1, 7), 12, NOW), 'live');
-    assert.equal(nightStatus(schedule(-8, -2), 300, NOW), 'closed');
-    // Con el fin mal cargado, cierra a las 24 h igual.
-    assert.equal(nightStatus(schedule(-30, 24 * 30), 300, NOW), 'closed');
-  });
-
-  it('muestra las que empiezan en 18 h y las que terminaron hace hasta 8 h', () => {
-    assert.equal(isOnBoard(schedule(17.5, 23), NOW), true);
-    assert.equal(isOnBoard(schedule(18.5, 23), NOW), false);
-    assert.equal(isOnBoard(schedule(-12, -7.5), NOW), true);
-    assert.equal(isOnBoard(schedule(-12, -8.5), NOW), false);
-    // Empezó hace 3 días con el fin en otro mes: no sigue "esta noche".
-    assert.equal(isOnBoard(schedule(-72, 24 * 30), NOW), false);
-  });
-});
-
-describe('lo esperado según las noches anteriores', () => {
-  // Dos noches: a la hora del inicio una tenía el 20 % adentro y la otra el
-  // 40 %; a las 2 h, el 60 % y el 80 %.
-  const older = night({
-    start: iso(-24 * 14),
-    valid: 100,
-    curve: [
-      [-30, 20],
-      [60, 20],
-      [120, 20],
-    ],
-  });
-  const newer = night({
-    start: iso(-24 * 7),
-    valid: 200,
-    curve: [
-      [-10, 80],
-      [90, 80],
-      [200, 20],
-    ],
-  });
-  const reference = buildReferenceCurve([older, newer])!;
-
-  it('promedia la asistencia de cada noche a la misma distancia del inicio', () => {
-    assert.equal(reference.nights, 2);
-    const at = (minutes: number) =>
-      reference.rates[(minutes - CURVE_FROM_MIN) / CURVE_STEP_MIN];
-    assert.equal(at(-60), 0);
-    assert.equal(at(0), (20 + 40) / 2);
-    assert.equal(at(120), (60 + 80) / 2);
-    assert.equal(at(600), (60 + 90) / 2);
-    assert.equal(reference.finalRate, (60 + 90) / 2);
-  });
-
-  it('interpola entre pasos y no se sale de la curva', () => {
-    assert.equal(expectedRateAt(reference, 0), 30);
-    assert.equal(expectedRateAt(reference, -1000), 0);
-    assert.equal(expectedRateAt(reference, 100_000), 75);
-    const curve: ReferenceCurve = {
-      nights: 1,
-      finalRate: 50,
-      rates: [0, 10, 20, ...new Array(200).fill(20)],
-    };
+describe('qué va en "Hoy"', () => {
+  it('los de la fecha de hoy en cualquier estado, y los abiertos de otra fecha', () => {
+    // En curso.
+    assert.equal(isOnBoard(schedule(iso(-1), iso(5)), NOW), true);
+    // Empieza a la 01:00 del sábado: es de la fecha del viernes.
     assert.equal(
-      expectedRateAt(curve, CURVE_FROM_MIN + CURVE_STEP_MIN * 1.5),
-      15,
+      isOnBoard(schedule(ar('2026-12-05T01:00'), ar('2026-12-05T07:00')), NOW),
+      true,
+    );
+    // La matiné del sábado es de mañana.
+    assert.equal(
+      isOnBoard(schedule(ar('2026-12-05T11:00'), ar('2026-12-05T15:00')), NOW),
+      false,
+    );
+    // Terminó a la tarde, pero es de hoy.
+    assert.equal(
+      isOnBoard(schedule(ar('2026-12-04T11:00'), ar('2026-12-04T15:00')), NOW),
+      true,
+    );
+    // De la fecha del jueves (empezó a las 02:00 del viernes), terminó hace
+    // un rato y todavía pueden subir escaneos: va, como `after`.
+    const late = schedule(ar('2026-12-04T02:00'), ar('2026-12-04T20:00'));
+    assert.equal(nightStatus(late, NOW), 'after');
+    assert.equal(isOnBoard(late, NOW), true);
+    // De la fecha del jueves y cerrado: no va.
+    assert.equal(
+      isOnBoard(schedule(ar('2026-12-04T01:00'), ar('2026-12-04T05:00')), NOW),
+      false,
+    );
+    // Empezó hace 3 días con el fin en otro mes: el tope de 24 h lo cierra.
+    assert.equal(isOnBoard(schedule(iso(-72), iso(24 * 30)), NOW), false);
+  });
+
+  it('la fecha cambia a las 06:00', () => {
+    const saturdayNight = schedule(
+      ar('2026-12-05T23:00'),
+      ar('2026-12-06T05:00'),
+    );
+    assert.equal(
+      isOnBoard(saturdayNight, new Date(ar('2026-12-05T05:59'))),
+      false,
+    );
+    assert.equal(
+      isOnBoard(saturdayNight, new Date(ar('2026-12-05T06:00'))),
+      true,
     );
   });
 
-  it('deja afuera las pruebas, las chicas y las de fechas mal cargadas', () => {
+  it('la agenda que se pide cubre todo lo que va', () => {
+    const range = boardAgendaRange(NOW);
+    assert.equal(range.from, nightKeyStart('2026-12-04').toISOString());
     assert.equal(
-      buildReferenceCurve([
-        night({ valid: 20, curve: [[0, 15]] }),
-        night({ valid: 500, curve: [[0, 20]] }), // 4 %: una prueba
-        night({ valid: 100, curve: [[0, 80]], fallback: 'noEnd' }),
-      ]),
+      range.to,
+      new Date(nightKeyStart('2026-12-05').getTime() - 1).toISOString(),
+    );
+    // Como getCalendarEvents: se superpone con el rango.
+    const overlaps = ({
+      startingDate,
+      endingDate,
+    }: ReturnType<typeof schedule>) =>
+      startingDate <= range.to && endingDate >= range.from;
+    for (const event of [
+      schedule(iso(-1), iso(5)),
+      schedule(ar('2026-12-05T01:00'), ar('2026-12-05T07:00')),
+      schedule(ar('2026-12-04T06:00'), ar('2026-12-04T09:00')),
+      schedule(ar('2026-12-04T02:00'), ar('2026-12-04T20:00')),
+    ]) {
+      assert.equal(isOnBoard(event, NOW), true);
+      assert.equal(overlaps(event), true);
+    }
+  });
+});
+
+describe('ritmo contra las fechas anteriores', () => {
+  // Tres fechas que entraron parejo: un 20 % de las entradas en cada tramo
+  // de 15 minutos desde el inicio, y cerraron en 80 % en promedio.
+  const baseline: NightBaseline = {
+    nightKey: '2026-12-04',
+    invitationOnly: false,
+    sameKind: true,
+    dates: [
+      { key: '2026-11-27', startsAt: iso(-169), valid: 100, entered: 80 },
+      { key: '2026-11-20', startsAt: iso(-337), valid: 100, entered: 75 },
+      { key: '2026-11-13', startsAt: iso(-505), valid: 100, entered: 85 },
+    ],
+    attendance: { mean: 80, median: 80, p25: 77.5, p75: 82.5 },
+    curve: [0, 15, 30, 45].map((offsetMinutes) => ({
+      offsetMinutes,
+      share: 0.2,
+    })),
+  };
+  const startsAt = iso(-0.5); // empezó hace 30 minutos: se esperaba el 40 %
+  const compare = (entered: number, status = 'live' as const) =>
+    compareWithBaseline(
+      { valid: 100, entered },
+      status,
+      baseline,
+      startsAt,
+      NOW,
+    );
+
+  it('lo esperado es el de paceOf, el mismo del panel de la productora', () => {
+    const pace = paceOf(baseline, { valid: 100, entered: 50 }, startsAt, NOW)!;
+    assert.equal(compare(50)?.expected, percentOf(pace.expectedShare, 1));
+    assert.equal(compare(50)?.expected, 40);
+    assert.equal(compare(50)?.dates, 3);
+    assert.equal(compare(50)?.attendanceMean, 80);
+  });
+
+  it('dice si viene más rápido, igual o más lento', () => {
+    assert.equal(compare(50)?.pace, 'ahead');
+    assert.equal(compare(42)?.pace, 'onTrack');
+    assert.equal(compare(20)?.pace, 'behind');
+    assert.equal(paceKind(2, 4), 'tooEarly');
+    assert.equal(paceKind(60, 55), 'onTrack'); // menos del 10 % de lo esperado
+    assert.equal(paceKind(62, 55), 'ahead');
+  });
+
+  it('sólo en curso: terminado o por empezar, sólo el promedio', () => {
+    for (const status of ['after', 'closed', 'upcoming'] as const) {
+      const comparison = compareWithBaseline(
+        { valid: 100, entered: 70 },
+        status,
+        baseline,
+        startsAt,
+        NOW,
+      );
+      assert.equal(comparison?.expected, null);
+      assert.equal(comparison?.pace, null);
+      assert.equal(comparison?.attendanceMean, 80);
+    }
+  });
+
+  it('sin fechas anteriores no compara', () => {
+    assert.equal(
+      compareWithBaseline(
+        { valid: 100, entered: 50 },
+        'live',
+        { ...baseline, dates: [], attendance: null, curve: [] },
+        startsAt,
+        NOW,
+      ),
+      null,
+    );
+    assert.equal(
+      compareWithBaseline(
+        { valid: 100, entered: 50 },
+        'live',
+        null,
+        startsAt,
+        NOW,
+      ),
       null,
     );
   });
 
-  it('usa las 6 más nuevas', () => {
-    const nights = Array.from({ length: 8 }, (_, index) =>
-      night({
-        start: iso(-24 * (index + 1)),
-        valid: 100,
-        // La más nueva tuvo 10 %, la siguiente 20 %… la más vieja 80 %.
-        curve: [[0, (index + 1) * 10]],
-      }),
+  it('avisa si compara con fechas del otro tipo', () => {
+    const other = compareWithBaseline(
+      { valid: 100, entered: 50 },
+      'live',
+      { ...baseline, invitationOnly: true, sameKind: false },
+      startsAt,
+      NOW,
     );
-    const curve = buildReferenceCurve(nights)!;
-    assert.equal(curve.nights, 6);
-    assert.equal(curve.finalRate, (10 + 20 + 30 + 40 + 50 + 60) / 6);
-  });
-
-  it('dice si la noche viene más rápido, igual o más lento', () => {
-    assert.equal(paceOf(2, 4), 'tooEarly');
-    assert.equal(paceOf(42, 40), 'onTrack');
-    assert.equal(paceOf(52, 40), 'ahead');
-    assert.equal(paceOf(30, 40), 'behind');
-    // Lejos de lo esperado, aunque esté temprano.
-    assert.equal(paceOf(12, 2), 'ahead');
-  });
-
-  it('compara la noche en curso a esta hora y la terminada con el cierre', () => {
-    const live = night({
-      start: iso(-2),
-      valid: 100,
-      curve: [
-        [0, 30],
-        [60, 40],
-      ],
-    });
-    assert.deepEqual(compareWithReference(live, 'live', reference, NOW), {
-      nights: 2,
-      expected: 70,
-      pace: 'onTrack',
-      finalRate: 75,
-    });
-    assert.deepEqual(compareWithReference(live, 'closed', reference, NOW), {
-      nights: 2,
-      expected: null,
-      pace: null,
-      finalRate: 75,
-    });
-    assert.equal(compareWithReference(live, 'upcoming', reference, NOW), null);
-    assert.equal(compareWithReference(live, 'live', null, NOW), null);
+    assert.equal(other?.sameKind, false);
+    assert.equal(other?.invitationOnly, true);
   });
 });
 
 describe('totales de "Hoy"', () => {
-  const live = night({ valid: 100, curve: [[0, 40]] });
-  const closed = night({
-    start: iso(-9),
-    valid: 200,
-    curve: [[0, 150]],
-    scannedOutsideWindow: 2,
-  });
-  const upcoming = night({ start: iso(3), valid: 50 });
-  const nights = [
-    { tenantSlug: 'alfa', status: 'live' as const, metrics: live },
-    { tenantSlug: 'alfa', status: 'closed' as const, metrics: closed },
-    { tenantSlug: 'beta', status: 'upcoming' as const, metrics: upcoming },
-  ];
-
-  it('suma las entradas de todas y la asistencia de las que empezaron', () => {
-    assert.deepEqual(boardTotals(nights), {
-      nights: 3,
-      live: 1,
-      upcoming: 1,
-      closed: 1,
-      tenants: 2,
-      valid: 350,
-      entered: 190,
-      // Las de la noche terminada ya no van a llegar.
-      pending: 60 + 50,
-      attendance: (190 / 300) * 100,
-      insideLive: 40,
-    });
+  const at = (
+    status: ReturnType<typeof nightStatus>,
+    metrics: NightMetrics,
+    tenantSlug = 'alfa',
+  ) => ({
+    tenantSlug,
+    status,
+    metrics,
   });
 
-  it('sin noches, todo en cero', () => {
-    assert.deepEqual(boardTotals([]), {
-      nights: 0,
-      live: 0,
-      upcoming: 0,
-      closed: 0,
-      tenants: 0,
-      valid: 0,
-      entered: 0,
-      pending: 0,
-      attendance: 0,
-      insideLive: 0,
-    });
-  });
-
-  it('ordena en curso, por empezar y terminadas (la última primero)', () => {
-    const item = (status: 'live' | 'upcoming' | 'closed', start: number) => ({
-      status,
-      schedule: schedule(start, start + 5),
-    });
-    const sorted = [
-      item('closed', -12),
-      item('upcoming', 4),
-      item('live', -1),
-      item('closed', -9),
-      item('upcoming', 2),
-      item('live', -3),
-    ].sort(compareBoardNights);
+  it('adentro, por llegar y asistencia sólo de los eventos en curso', () => {
+    const totals = boardTotals([
+      at('live', night({ valid: 40, curve: [[0, 20]] })),
+      at('live', night({ valid: 10, curve: [[0, 5]] }), 'beta'),
+      // Terminados: no suman, aunque les falte gente.
+      at('after', night({ valid: 30, curve: [[0, 25]] })),
+      at('closed', night({ valid: 10, curve: [[0, 8]] }), 'beta'),
+      // Por empezar: van aparte.
+      at('upcoming', night({ valid: 6 }), 'beta'),
+      at('upcoming', night({ valid: 4 }), 'gamma'),
+    ]);
+    assert.equal(totals.inside, 25);
+    assert.equal(totals.pending, 20 + 5);
+    assert.equal(totals.liveValid, 50);
+    assert.equal(totals.attendance, percentOf(25, 50));
+    assert.equal(totals.upcomingValid, 10);
     assert.deepEqual(
-      sorted.map((night) => `${night.status} ${night.schedule.startingDate}`),
       [
-        `live ${iso(-3)}`,
-        `live ${iso(-1)}`,
-        `upcoming ${iso(2)}`,
-        `upcoming ${iso(4)}`,
-        `closed ${iso(-9)}`,
-        `closed ${iso(-12)}`,
+        totals.nights,
+        totals.live,
+        totals.after,
+        totals.closed,
+        totals.upcoming,
+      ],
+      [6, 2, 1, 1, 2],
+    );
+    assert.equal(totals.tenants, 3);
+  });
+
+  it('sin eventos en curso no hay asistencia', () => {
+    const totals = boardTotals([
+      at('closed', night({ valid: 10, curve: [[0, 8]] })),
+      at('upcoming', night({ valid: 6 })),
+    ]);
+    assert.equal(totals.attendance, null);
+    assert.equal(totals.inside, 0);
+    assert.equal(totals.pending, 0);
+    assert.equal(totals.upcomingValid, 6);
+    assert.equal(boardTotals([]).attendance, null);
+  });
+
+  it('ordena en curso, por empezar y terminados (el último primero)', () => {
+    const items = [
+      {
+        id: 'cerrado',
+        status: 'closed' as const,
+        schedule: schedule(iso(-12), iso(-8)),
+      },
+      {
+        id: 'mas-tarde',
+        status: 'upcoming' as const,
+        schedule: schedule(iso(3), iso(8)),
+      },
+      {
+        id: 'tardios',
+        status: 'after' as const,
+        schedule: schedule(iso(-6), iso(-1)),
+      },
+      {
+        id: 'en-curso',
+        status: 'live' as const,
+        schedule: schedule(iso(-1), iso(4)),
+      },
+      {
+        id: 'antes',
+        status: 'upcoming' as const,
+        schedule: schedule(iso(1), iso(6)),
+      },
+      {
+        id: 'cerrado-despues',
+        status: 'closed' as const,
+        schedule: schedule(iso(-11), iso(-7)),
+      },
+    ];
+    assert.deepEqual(
+      items.sort(compareBoardNights).map((item) => item.id),
+      [
+        'en-curso',
+        'antes',
+        'mas-tarde',
+        'tardios',
+        'cerrado-despues',
+        'cerrado',
       ],
     );
   });
 });
 
 describe('resumen del mes', () => {
-  it('separa lo que pasó de lo que viene y ordena las productoras por entradas', () => {
-    const summary = monthSummary(
-      [
-        {
-          tenantSlug: 'alfa',
-          metrics: night({
-            start: iso(-24 * 3),
-            valid: 100,
-            raised: 50_000,
-            curve: [[0, 80]],
-          }),
-        },
-        {
-          tenantSlug: 'alfa',
-          metrics: night({ start: iso(24 * 2), valid: 40, raised: 20_000 }),
-        },
-        {
-          tenantSlug: 'beta',
-          metrics: night({
-            start: iso(-24 * 5),
-            valid: 300,
-            sold: 0,
-            curve: [[0, 150]],
-          }),
-        },
-        // Sólo noches por venir: todavía sin asistencia.
-        {
-          tenantSlug: 'gama',
-          metrics: night({ start: iso(24 * 9), valid: 10, raised: 9_000 }),
-        },
-      ],
-      NOW,
-    );
-
-    assert.deepEqual(summary.past, {
-      nights: 2,
-      live: 0,
-      valid: 400,
-      entered: 230,
-      attendance: (230 / 400) * 100,
-      raised: 50_000,
-    });
-    assert.deepEqual(summary.upcoming, {
-      nights: 2,
-      live: 0,
-      valid: 50,
-      entered: 0,
-      attendance: 0,
-      raised: 29_000,
-    });
-    assert.deepEqual(summary.ranking, [
-      { tenantSlug: 'beta', nights: 1, valid: 300, attendance: 50, raised: 0 },
-      {
-        tenantSlug: 'alfa',
-        nights: 2,
-        valid: 140,
-        attendance: 80,
-        raised: 70_000,
-      },
-      {
-        tenantSlug: 'gama',
-        nights: 1,
+  const nights = [
+    // Alfa: una fecha con dos eventos (el de la 01:00 es del día anterior)…
+    {
+      tenantSlug: 'alfa',
+      metrics: night({
+        start: ar('2026-12-01T23:00'),
+        valid: 100,
+        curve: [[10, 80]],
+        raised: 1_000_000,
+      }),
+    },
+    {
+      tenantSlug: 'alfa',
+      metrics: night({
+        start: ar('2026-12-02T01:00'),
+        valid: 50,
+        curve: [[10, 30]],
+      }),
+    },
+    // …y uno en curso.
+    {
+      tenantSlug: 'alfa',
+      metrics: night({ valid: 40, curve: [[10, 20]], raised: 400_000 }),
+    },
+    // Beta: una cerrada con poca gente y una que viene.
+    {
+      tenantSlug: 'beta',
+      metrics: night({
+        start: ar('2026-12-02T21:00'),
         valid: 10,
-        attendance: null,
-        raised: 9_000,
-      },
-    ]);
+        curve: [[0, 1]],
+        raised: 100_000,
+      }),
+    },
+    {
+      tenantSlug: 'beta',
+      metrics: night({
+        start: ar('2026-12-12T22:00'),
+        valid: 6,
+        raised: 60_000,
+      }),
+    },
+  ];
+
+  it('agrupa en fechas con el corte de las 06:00', () => {
+    const dates = monthDates(nights, NOW);
+    assert.deepEqual(
+      dates.map((date) => [
+        date.tenantSlug,
+        date.key,
+        date.status,
+        date.events,
+      ]),
+      [
+        ['alfa', '2026-12-01', 'closed', 2],
+        ['beta', '2026-12-02', 'closed', 1],
+        ['alfa', '2026-12-04', 'live', 1],
+        ['beta', '2026-12-12', 'upcoming', 1],
+      ],
+    );
   });
 
-  it('cuenta en lo que pasó las noches en curso, también si abrieron antes de hora', () => {
-    const summary = monthSummary(
+  it('la asistencia es la de las fechas cerradas; las abiertas, aparte', () => {
+    const summary = monthSummary(nights, NOW);
+    assert.deepEqual(
+      summary.attendance,
+      rangeAttendance(monthDates(nights, NOW)),
+    );
+    assert.deepEqual(summary.attendance.closed, {
+      dates: 2,
+      valid: 160,
+      entered: 111,
+      percent: percentOf(111, 160),
+    });
+    assert.deepEqual(summary.attendance.open, {
+      dates: 1,
+      valid: 40,
+      entered: 20,
+    });
+    assert.deepEqual(summary.attendance.upcoming, { dates: 1, valid: 6 });
+    assert.deepEqual(summary.closed, {
+      dates: 2,
+      events: 3,
+      raised: 1_100_000,
+    });
+    assert.deepEqual(summary.open, { dates: 1, events: 1, raised: 400_000 });
+    assert.deepEqual(summary.upcoming, { dates: 1, events: 1, raised: 60_000 });
+  });
+
+  it('ordena las productoras por entradas, con la asistencia de sus fechas cerradas', () => {
+    const { ranking } = monthSummary(nights, NOW);
+    assert.deepEqual(
+      ranking.map((item) => [
+        item.tenantSlug,
+        item.events,
+        item.valid,
+        item.attendance,
+        item.raised,
+      ]),
       [
-        {
-          tenantSlug: 'alfa',
-          metrics: night({ start: iso(-1), curve: [[0, 10]] }),
-        },
-        // Empieza en media hora, pero ya entró gente.
-        {
-          tenantSlug: 'alfa',
-          metrics: night({ start: iso(0.5), curve: [[-20, 5]] }),
-        },
-        {
-          tenantSlug: 'beta',
-          metrics: night({ start: iso(-30), end: iso(-25) }),
-        },
-        { tenantSlug: 'beta', metrics: night({ start: iso(2) }) },
+        ['alfa', 3, 190, percentOf(110, 150), 1_400_000],
+        ['beta', 2, 16, percentOf(1, 10), 160_000],
       ],
+    );
+    // Sin fechas cerradas, no hay asistencia.
+    const fresh = monthSummary(
+      [{ tenantSlug: 'gamma', metrics: night({ start: iso(20), valid: 5 }) }],
       NOW,
     );
-    assert.equal(summary.past.nights, 3);
-    assert.equal(summary.past.live, 2);
-    assert.equal(summary.upcoming.nights, 1);
+    assert.equal(fresh.ranking[0].attendance, null);
   });
 
-  it('una noche gratis no muestra recaudado; una paga sí, aunque no haya cobrado', () => {
+  it('un evento gratis no muestra recaudado; uno pago sí, aunque no haya cobrado', () => {
     assert.equal(isPaidNight(night({ sold: 0, raised: 0 })), false);
-    assert.equal(isPaidNight(night({ sold: 10, raised: 0 })), true);
-    assert.equal(isPaidNight(night({ sold: 0, raised: 1_000 })), true);
+    assert.equal(isPaidNight(night({ sold: 3, raised: 0 })), true);
+    assert.equal(isPaidNight(night({ sold: 0, raised: 500 })), true);
+  });
+});
+
+describe('calendario: los días van de 06:00 a 06:00', () => {
+  it('el mes son las fechas del mes', () => {
+    const range = monthRange('2026-12');
+    assert.equal(range.from, nightKeyStart('2026-12-01').toISOString());
+    assert.equal(range.from, '2026-12-01T09:00:00.000Z');
+    assert.equal(range.to, '2027-01-01T08:59:59.999Z');
+    const inRange = (at: string) => at >= range.from && at <= range.to;
+    // La 01:00 del 1/12 es del 30/11: no entra. La del 1/1, del 31/12: sí.
+    assert.equal(inRange(ar('2026-12-01T01:00')), false);
+    assert.equal(nightKeyOf(ar('2026-12-01T01:00')), '2026-11-30');
+    assert.equal(inRange(ar('2027-01-01T01:00')), true);
+    assert.equal(nightKeyOf(ar('2027-01-01T01:00')), '2026-12-31');
+  });
+
+  it('la grilla también', () => {
+    const { days, range } = monthGrid('2026-12');
+    assert.equal(days[0], '2026-11-30');
+    assert.equal(days.at(-1), '2027-01-03');
+    assert.equal(range.from, nightKeyStart('2026-11-30').toISOString());
+    assert.equal(
+      range.to,
+      new Date(nightKeyStart('2027-01-04').getTime() - 1).toISOString(),
+    );
   });
 });
 
 describe('curva de ingresos', () => {
-  it('agrupa cada 10 minutos, acumula y escala lo esperado a sus entradas', () => {
-    const metrics = night({
-      start: iso(-2),
-      valid: 200,
-      curve: [
-        [-5, 10],
-        [3, 20],
-        [9, 5],
-        [25, 15],
-      ],
-    });
-    const reference: ReferenceCurve = {
-      nights: 3,
-      finalRate: 80,
-      rates: new Array(145).fill(25),
-    };
-    const curve = entryCurve(metrics, reference);
+  const start = ar('2026-12-04T21:00');
+  const metrics = night({
+    start,
+    valid: 100,
+    curve: [
+      [-5, 3],
+      [2, 10],
+      [20, 5],
+      [40, 7],
+    ],
+  });
+  const baseline = {
+    dates: [{ key: '2026-11-27', startsAt: iso(-169), valid: 80, entered: 60 }],
+    curve: [0, 15, 30, 45].map((offsetMinutes) => ({
+      offsetMinutes,
+      share: 0.25,
+    })),
+  };
+
+  it('usa los tramos de 15 minutos del módulo, acumula y escala lo esperado', () => {
+    const points = entryCurvePoints(metrics, start, baseline);
     assert.deepEqual(
-      curve.map(({ entries, cumulative, expected }) => [
+      points.map(({ entries, cumulative, expected }) => [
         entries,
         cumulative,
         expected,
       ]),
       [
-        [10, 10, 50],
-        [25, 35, 50],
-        [0, 35, 50],
-        [15, 50, 50],
+        [3, 3, 0],
+        [10, 13, 25],
+        [5, 18, 50],
+        [7, 25, 75],
       ],
     );
-    assert.equal(curve[0].at, '2026-12-05T00:50:00.000Z');
-    assert.deepEqual(entryCurve(night(), null), []);
+    assert.equal(points[0].at, ar('2026-12-04T20:45'));
+    // Las barras son los tramos del panel de la productora.
+    assert.deepEqual(
+      points.map((point) => point.entries),
+      entryCurve(metrics.entriesPerMinute, start).perStep.map(
+        (step) => step.entries,
+      ),
+    );
+  });
+
+  it('en curso llega hasta ahora; sin ingresos ni comparación, vacía', () => {
+    const live = entryCurvePoints(metrics, start, null, ar('2026-12-04T22:10'));
+    assert.equal(live.at(-1)!.at, ar('2026-12-04T22:00'));
+    assert.equal(live.at(-1)!.cumulative, 25);
+    assert.ok(live.every((point) => point.expected === null));
+    assert.deepEqual(entryCurvePoints(night({ start }), start, baseline), []);
   });
 });
 

@@ -10,9 +10,10 @@ import {
   startOfMonth,
   startOfWeek,
 } from 'date-fns';
-import { fromZonedTime } from 'date-fns-tz';
 
-export const CALENDAR_TIME_ZONE = 'America/Argentina/Buenos_Aires';
+import { addDays, NIGHT_TIME_ZONE, nightKeyStart } from '@/lib/night-stats';
+
+export const CALENDAR_TIME_ZONE = NIGHT_TIME_ZONE;
 
 export type CalendarParams = {
   month: string;
@@ -67,7 +68,11 @@ export function shiftMonth(month: string, amount: number) {
   );
 }
 
-/** Días visibles (semanas completas de lunes a domingo) y su rango en UTC. */
+/**
+ * Días visibles (semanas completas de lunes a domingo) y su rango en UTC. Cada
+ * día va de sus 06:00 a las 06:00 del siguiente (ver nightKeyOf): un evento
+ * que empieza a la 01:00 es del día anterior.
+ */
 export function monthGrid(month: string) {
   const monthDate = parse(month, 'yyyy-MM', new Date());
   const gridStart = startOfWeek(startOfMonth(monthDate), { weekStartsOn: 1 });
@@ -78,30 +83,26 @@ export function monthGrid(month: string) {
 
   return {
     days,
-    range: {
-      from: fromZonedTime(
-        `${days[0]}T00:00:00`,
-        CALENDAR_TIME_ZONE,
-      ).toISOString(),
-      to: fromZonedTime(
-        `${days[days.length - 1]}T23:59:59`,
-        CALENDAR_TIME_ZONE,
-      ).toISOString(),
-    },
+    range: daysRange(days[0], days[days.length - 1]),
   };
 }
 
-/** El mes entero en UTC (de su primer a su último día en Argentina). */
+/** De las 06:00 del primer día a las 06:00 del día siguiente al último. */
+function daysRange(first: string, last: string) {
+  return {
+    from: nightKeyStart(first).toISOString(),
+    to: new Date(nightKeyStart(addDays(last, 1)).getTime() - 1).toISOString(),
+  };
+}
+
+/**
+ * El mes entero en UTC: los eventos que empiezan desde las 06:00 del día 1
+ * hasta antes de las 06:00 del día 1 del mes siguiente (las fechas del mes).
+ */
 export function monthRange(month: string) {
   const monthDate = parse(month, 'yyyy-MM', new Date());
-  return {
-    from: fromZonedTime(
-      `${format(startOfMonth(monthDate), 'yyyy-MM-dd')}T00:00:00`,
-      CALENDAR_TIME_ZONE,
-    ).toISOString(),
-    to: fromZonedTime(
-      `${format(endOfMonth(monthDate), 'yyyy-MM-dd')}T23:59:59.999`,
-      CALENDAR_TIME_ZONE,
-    ).toISOString(),
-  };
+  return daysRange(
+    format(startOfMonth(monthDate), 'yyyy-MM-dd'),
+    format(endOfMonth(monthDate), 'yyyy-MM-dd'),
+  );
 }

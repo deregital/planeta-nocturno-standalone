@@ -5,21 +5,22 @@ import type { CalendarTenant } from '@/server/control/calendar-tenants';
 import type { Db } from '@/drizzle';
 
 import {
+  type NightBaseline,
+  nightKeyOf,
+  nightSchedule,
+  type NightStatus,
+  nightStatus,
+} from '@/lib/night-stats';
+import {
   boardAgendaRange,
   type BoardComparison,
   boardNumbers,
   type BoardNightNumbers,
   type BoardTotals,
   boardTotals,
-  buildReferenceCurve,
   compareBoardNights,
-  compareWithReference,
+  compareWithBaseline,
   isOnBoard,
-  type NightStatus,
-  nightStatus,
-  REFERENCE_LOOKBACK_DAYS,
-  REFERENCE_MAX_NIGHTS,
-  type ReferenceCurve,
 } from '@/server/control/night-kpis';
 import { getInstanceDb } from '@/server/instance/get-instance-db';
 import { logger } from '@/server/observability/logger';
@@ -33,6 +34,7 @@ import {
   getCalendarEvents,
 } from '@/server/services/calendarEvents';
 import {
+  getBaseline,
   getNightMetrics,
   getNightsBetween,
   type NightMetrics,
@@ -54,15 +56,16 @@ export const controlTimeouts = {
 const TENANT_CONCURRENCY = 5;
 
 /**
- * "Esta noche" se actualiza sola cada pocos segundos. La agenda de cada
- * productora (qué noches tiene) se guarda unos minutos: así cada vuelta sólo
- * consulta las productoras que tienen noches, no las 40 y pico.
+ * "Hoy" se actualiza solo cada pocos segundos. La agenda de cada productora
+ * (qué eventos tiene) se guarda unos minutos: así cada vuelta sólo consulta
+ * las productoras que tienen eventos, no las 40 y pico.
  */
 const agendaCache = createTtlCache<CalendarEvent[]>({ ttlMs: 5 * 60_000 });
-/** Las noches anteriores no cambian: la curva esperada se guarda 2 horas. */
-const referenceCache = createTtlCache<ReferenceCurve | null>({
-  ttlMs: 2 * 3_600_000,
-});
+/**
+ * Con qué fechas anteriores se compara: lo mismo que guarda el panel de la
+ * productora (10 minutos), porque cambia sólo cuando cierra otra fecha.
+ */
+const baselineCache = createTtlCache<NightBaseline>({ ttlMs: 10 * 60_000 });
 
 function logTenantFailure(message: string, slug: string, error: unknown) {
   if (error instanceof TenantDeadlineError) {
@@ -80,41 +83,49 @@ function tenantDb(tenant: CalendarTenant) {
 }
 
 /**
- * Lo esperado según las noches de la productora que empezaron antes de
- * `before` (las últimas de los REFERENCE_LOOKBACK_DAYS días anteriores).
+ * Las fechas anteriores con las que se compara el evento: `getBaseline` con
+ * ese evento, la misma consulta del panel de la productora. Depende sólo de
+ * la fecha del evento y de si es sólo con invitación (las de esa misma fecha
+ * nunca entran), así que se guarda por eso: los eventos de una fecha la
+ * comparten. Si falla, el evento se muestra igual, sin comparación.
  */
-async function loadReferenceCurve(db: Db, before: Date) {
-  const nights = await getNightsBetween(db, {
-    from: new Date(before.getTime() - REFERENCE_LOOKBACK_DAYS * 86_400_000),
-    to: new Date(before.getTime() - 1),
-  });
-  // Vienen de la más vieja a la más nueva; algunas no van a servir (pruebas).
-  const ids = nights.slice(-REFERENCE_MAX_NIGHTS * 2).map((night) => night.id);
-  if (ids.length === 0) return null;
-  const metrics = await getNightMetrics(
-    db,
-    ids,
-    { kind: 'all' },
-    { byOrganizer: false, statementTimeoutMs: controlTimeouts.statementMs },
-  );
-  return buildReferenceCurve(metrics);
-}
-
-/** Si falla, la noche se muestra igual, sin comparación. */
-async function getReferenceCurve(
+async function getEventBaseline(
   tenant: CalendarTenant,
   db: Db,
-  before: Date,
-): Promise<ReferenceCurve | null> {
+  event: CalendarEvent,
+  now: Date,
+): Promise<NightBaseline | null> {
+  const { start } = nightSchedule(event);
+  if (!start) return null;
+  const kind = event.inviteCondition === 'INVITATION' ? 'invitation' : 'sale';
   try {
-    return await referenceCache.get(
-      `${tenant.databaseName}:${before.toISOString()}`,
-      () => loadReferenceCurve(db, before),
+    return await baselineCache.get(
+      `${tenant.databaseName}:${nightKeyOf(start)}:${kind}`,
+      () =>
+        getBaseline(db, [event.id], now, {
+          statementTimeoutMs: controlTimeouts.statementMs,
+        }),
     );
   } catch (error) {
-    logTenantFailure('Unable to load previous nights', tenant.slug, error);
+    logTenantFailure('Unable to load previous dates', tenant.slug, error);
     return null;
   }
+}
+
+function comparisonOf(
+  event: CalendarEvent,
+  metrics: NightMetrics,
+  status: NightStatus,
+  baseline: NightBaseline | null,
+  now: Date,
+) {
+  return compareWithBaseline(
+    metrics.tickets,
+    status,
+    baseline,
+    nightSchedule(event).start,
+    now,
+  );
 }
 
 export type TonightNight = {
@@ -130,7 +141,7 @@ export type TonightBoard = {
   asOf: string;
   nights: TonightNight[];
   totals: BoardTotals;
-  /** Productoras que no respondieron y de las que no sabemos qué noches tienen. */
+  /** Productoras que no respondieron y de las que no sabemos qué eventos tienen. */
   unreachableTenants: CalendarTenant[];
 };
 
@@ -148,8 +159,9 @@ type TenantResult =
   | { tenant: CalendarTenant; failed: true; known: CalendarEvent[] | null };
 
 /**
- * Las noches en curso, por empezar y recién terminadas de todas las
- * productoras, con sus números y cómo vienen contra sus noches anteriores.
+ * Los eventos de "Hoy" de todas las productoras (ver isOnBoard: los de la
+ * fecha de hoy y los que siguen abiertos), con sus números y cómo vienen
+ * contra sus fechas anteriores.
  */
 export async function getTonightBoard(
   tenants: CalendarTenant[],
@@ -165,10 +177,13 @@ export async function getTonightBoard(
       try {
         return await withDeadline(async () => {
           const db = await tenantDb(tenant);
-          agenda = await agendaCache.get(tenant.databaseName, () =>
-            getCalendarEvents(db, boardAgendaRange(now), {
-              includeUnpublished: true,
-            }),
+          // Por fecha: a las 06:00 cambia el rango y la agenda se vuelve a pedir.
+          agenda = await agendaCache.get(
+            `${tenant.databaseName}:${nightKeyOf(now)}`,
+            () =>
+              getCalendarEvents(db, boardAgendaRange(now), {
+                includeUnpublished: true,
+              }),
           );
           const onBoard = agenda.filter((event) => isOnBoard(event, now));
           if (onBoard.length === 0) {
@@ -189,53 +204,37 @@ export async function getTonightBoard(
               )
             ).map((item) => [item.event.id, item]),
           );
-          // Una noche borrada desde que se guardó la agenda no vuelve.
+          // Un evento borrado desde que se guardó la agenda no vuelve.
           const nights = onBoard.flatMap((event) => {
             const item = metrics.get(event.id);
             return item
-              ? [
-                  {
-                    event,
-                    metrics: item,
-                    status: nightStatus(event, item.tickets.entered, now),
-                  },
-                ]
+              ? [{ event, metrics: item, status: nightStatus(event, now) }]
               : [];
           });
 
-          const started = nights.filter((night) => night.status !== 'upcoming');
-          const reference =
-            started.length > 0
-              ? await getReferenceCurve(
-                  tenant,
-                  db,
-                  new Date(
-                    Math.min(
-                      ...started.map((night) =>
-                        new Date(night.event.startingDate).getTime(),
-                      ),
-                    ),
-                  ),
-                )
-              : null;
-
-          return {
-            tenant,
-            failed: false,
-            nights: nights.map((night) => ({
+          // Los que ya empezaron se comparan con sus fechas anteriores.
+          const compared = [];
+          for (const night of nights) {
+            const baseline =
+              night.status === 'upcoming'
+                ? null
+                : await getEventBaseline(tenant, db, night.event, now);
+            compared.push({
               ...night,
-              comparison: compareWithReference(
+              comparison: comparisonOf(
+                night.event,
                 night.metrics,
                 night.status,
-                reference,
+                baseline,
                 now,
               ),
-            })),
-          };
+            });
+          }
+          return { tenant, failed: false, nights: compared };
         });
       } catch (error) {
         logTenantFailure('Unable to load tonight board', tenant.slug, error);
-        // Lo que ya sabíamos de su agenda: esas noches van "sin datos".
+        // Lo que ya sabíamos de su agenda: esos eventos van "sin datos".
         return {
           tenant,
           failed: true,
@@ -251,7 +250,7 @@ export async function getTonightBoard(
         ? (result.known ?? []).map((event) => ({
             tenantSlug: result.tenant.slug,
             event,
-            status: nightStatus(event, 0, now),
+            status: nightStatus(event, now),
             numbers: null,
             comparison: null,
           }))
@@ -411,11 +410,11 @@ export type NightDetail = {
   event: CalendarEvent;
   metrics: NightMetrics;
   status: NightStatus;
-  reference: ReferenceCurve | null;
+  baseline: NightBaseline | null;
   comparison: BoardComparison | null;
 };
 
-/** Una noche, con su curva de ingresos y lo esperado según las anteriores. */
+/** Un evento, con su curva de ingresos y sus fechas anteriores. */
 export async function getNightDetail(
   tenant: CalendarTenant,
   eventId: string,
@@ -433,17 +432,13 @@ export async function getNightDetail(
   );
   if (!metrics) return null;
 
-  const status = nightStatus(event, metrics.tickets.entered, now);
-  const reference = await getReferenceCurve(
-    tenant,
-    db,
-    new Date(event.startingDate),
-  );
+  const status = nightStatus(event, now);
+  const baseline = await getEventBaseline(tenant, db, event, now);
   return {
     event,
     metrics,
     status,
-    reference,
-    comparison: compareWithReference(metrics, status, reference, now),
+    baseline,
+    comparison: comparisonOf(event, metrics, status, baseline, now),
   };
 }

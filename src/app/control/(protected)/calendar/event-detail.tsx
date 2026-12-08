@@ -8,23 +8,20 @@ import Link from 'next/link';
 
 import { CALENDAR_TIME_ZONE } from '@/app/control/(protected)/calendar/calendar-params';
 import { Button } from '@/components/ui/button';
+import { formatNightSpan } from '@/components/control/kpis';
 import {
+  formatCount,
   formatMoney,
-  formatMoneyShort,
-  formatNightSpan,
-} from '@/components/control/kpis';
+  formatMoneyCompact,
+  formatPercent,
+  formatShare,
+} from '@/lib/night-stats';
 import {
   eventPagePath,
   type EventAnalytics,
   getEventAnalytics,
 } from '@/server/analytics/event-analytics';
 import { getTenantEventDetail } from '@/server/calendar/unified-calendar';
-
-const numberFormat = new Intl.NumberFormat('es-AR');
-const percentFormat = new Intl.NumberFormat('es-AR', {
-  style: 'percent',
-  maximumFractionDigits: 1,
-});
 
 export function formatEventDate(iso: string, pattern: string) {
   return formatInTimeZone(iso, CALENDAR_TIME_ZONE, pattern, { locale: es });
@@ -104,22 +101,16 @@ export default async function EventDetail({
 
       <Section title='Ventas y asistencia'>
         <div className='grid grid-cols-2 gap-3'>
-          <Stat
-            label='Entradas'
-            value={numberFormat.format(stats.ticketsIssued)}
-          />
+          <Stat label='Entradas' value={formatCount(stats.ticketsIssued)} />
           <Stat
             label='Ingresaron'
-            value={numberFormat.format(stats.ticketsScanned)}
-            hint={`${percentFormat.format(stats.attendanceRate / 100)} de asistencia`}
+            value={formatCount(stats.ticketsScanned)}
+            hint={`${formatPercent(stats.attendanceRate)} de asistencia`}
           />
-          <Stat
-            label='Vendidas'
-            value={numberFormat.format(stats.ticketsSold)}
-          />
+          <Stat label='Vendidas' value={formatCount(stats.ticketsSold)} />
           <Stat
             label='Recaudado'
-            value={formatMoneyShort(stats.totalRaised)}
+            value={formatMoneyCompact(stats.totalRaised)}
             hint={formatMoney(stats.totalRaised)}
           />
         </div>
@@ -136,10 +127,6 @@ export default async function EventDetail({
 }
 
 function TrafficAnalytics({ analytics }: { analytics: EventAnalytics }) {
-  const checkoutRate =
-    analytics.visitors > 0
-      ? analytics.checkoutVisitors / analytics.visitors
-      : 0;
   const dailyVisitors = analytics.dailyVisitors.slice(-60);
   const maxDaily = Math.max(1, ...dailyVisitors.map((day) => day.visitors));
 
@@ -148,16 +135,16 @@ function TrafficAnalytics({ analytics }: { analytics: EventAnalytics }) {
       <div className='grid grid-cols-2 gap-3'>
         <Stat
           label='Visitantes únicos'
-          value={numberFormat.format(analytics.visitors)}
+          value={formatCount(analytics.visitors)}
         />
-        <Stat label='Vistas' value={numberFormat.format(analytics.pageviews)} />
+        <Stat label='Vistas' value={formatCount(analytics.pageviews)} />
         <Stat
           label='Iniciaron checkout'
-          value={numberFormat.format(analytics.checkoutVisitors)}
+          value={formatCount(analytics.checkoutVisitors)}
         />
         <Stat
           label='Visitante → checkout'
-          value={percentFormat.format(checkoutRate)}
+          value={formatShare(analytics.checkoutVisitors, analytics.visitors)}
         />
       </div>
 
@@ -302,7 +289,7 @@ function BarList({ items }: { items: { label: string; visitors: number }[] }) {
           <div className='flex justify-between gap-2 text-sm'>
             <span className='truncate text-gray-700'>{item.label}</span>
             <span className='tabular-nums text-gray-900'>
-              {numberFormat.format(item.visitors)}
+              {formatCount(item.visitors)}
             </span>
           </div>
           <div className='h-1.5 rounded-full bg-gray-100'>

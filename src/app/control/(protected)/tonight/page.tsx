@@ -13,19 +13,22 @@ import Link from 'next/link';
 import AutoRefresh from '@/components/control/AutoRefresh';
 import {
   AttendanceBar,
-  formatCount,
-  formatMoneyShort,
-  formatNightDate,
   formatNightHours,
-  formatRate,
   fromNow,
   KpiTile,
   PaceLabel,
-  previousNightsLabel,
+  pastDatesText,
   StatusBadge,
   TenantName,
 } from '@/components/control/kpis';
 import { Button } from '@/components/ui/button';
+import {
+  formatCount,
+  formatMoneyCompact,
+  formatPercent,
+  formatTime,
+  nightSchedule,
+} from '@/lib/night-stats';
 import { getCalendarTenants } from '@/server/control/calendar-tenants';
 import { requireAnyPermissionOrRedirect } from '@/server/control/can-manage-tenants';
 import { getTonightBoard } from '@/server/control/night-kpis-data';
@@ -48,10 +51,12 @@ export default async function TonightPage() {
   const { totals } = board;
 
   const groups = [
-    { status: 'live', title: 'En curso' },
-    { status: 'upcoming', title: 'Por empezar' },
-    { status: 'closed', title: 'Terminados' },
+    { statuses: ['live'], title: 'En curso' },
+    { statuses: ['upcoming'], title: 'Por empezar' },
+    { statuses: ['after', 'closed'], title: 'Terminados' },
   ] as const;
+  const plural = (count: number, one: string, many: string) =>
+    `${formatCount(count)} ${count === 1 ? one : many}`;
 
   return (
     <div className='min-w-0 space-y-6'>
@@ -62,10 +67,10 @@ export default async function TonightPage() {
             Eventos de hoy
           </h1>
           <p className='mt-1 text-sm text-gray-600'>
-            Los eventos de hoy de {tenants.length}{' '}
-            {tenants.length === 1 ? 'plataforma' : 'plataformas'}: los que están
-            en curso, los que empiezan en las próximas horas y los que
-            terminaron hace poco.
+            Los eventos de la fecha de hoy de {tenants.length}{' '}
+            {tenants.length === 1 ? 'plataforma' : 'plataformas'}, y los de ayer
+            que siguen abiertos. La fecha cambia a las 06:00: un evento que
+            empieza a la 01:00 es del día anterior.
           </p>
         </div>
         <AutoRefresh asOf={board.asOf} seconds={REFRESH_SECONDS} />
@@ -77,31 +82,37 @@ export default async function TonightPage() {
       >
         <KpiTile
           label='Adentro ahora'
-          value={formatCount(totals.insideLive)}
+          value={formatCount(totals.inside)}
           hint={
             totals.live === 0
               ? 'Ningún evento en curso'
-              : `En ${totals.live} ${totals.live === 1 ? 'evento en curso' : 'eventos en curso'}`
+              : `En ${plural(totals.live, 'evento en curso', 'eventos en curso')}`
           }
         />
         <KpiTile
           label='Por llegar'
           value={formatCount(totals.pending)}
-          hint='Con entrada y sin ingresar todavía'
+          hint='Con entrada para los eventos en curso, sin ingresar todavía'
         />
         <KpiTile
           label='Asistencia'
           value={
-            totals.live + totals.closed > 0
-              ? formatRate(totals.attendance)
-              : '—'
+            totals.attendance === null ? '—' : formatPercent(totals.attendance)
           }
-          hint='De los eventos que ya empezaron'
+          hint={
+            totals.attendance === null
+              ? 'Ningún evento en curso'
+              : `De los eventos en curso: ${formatCount(totals.inside)} de ${formatCount(totals.liveValid)}`
+          }
         />
         <KpiTile
-          label='Entradas'
-          value={formatCount(totals.valid)}
-          hint={`${totals.nights} ${totals.nights === 1 ? 'evento' : 'eventos'} · ${totals.tenants} ${totals.tenants === 1 ? 'plataforma' : 'plataformas'}`}
+          label='Por empezar'
+          value={formatCount(totals.upcomingValid)}
+          hint={
+            totals.upcoming === 0
+              ? 'Ningún evento por empezar hoy'
+              : `Entradas en ${plural(totals.upcoming, 'evento que todavía no empezó', 'eventos que todavía no empezaron')}`
+          }
         />
       </section>
 
@@ -125,7 +136,7 @@ export default async function TonightPage() {
           <div>
             <p className='font-medium text-gray-900'>No hay eventos hoy</p>
             <p className='mt-1 text-sm text-gray-600'>
-              Acá aparecen los que empiezan en las próximas 18 horas.
+              Acá aparecen los de la fecha de hoy, hasta las 06:00 de mañana.
             </p>
           </div>
           <Button asChild variant='ghost' size='sm'>
@@ -136,13 +147,13 @@ export default async function TonightPage() {
           </Button>
         </div>
       ) : (
-        groups.map(({ status, title }) => {
-          const nights = board.nights.filter(
-            (night) => night.status === status,
+        groups.map(({ statuses, title }) => {
+          const nights = board.nights.filter((night) =>
+            (statuses as readonly string[]).includes(night.status),
           );
           if (nights.length === 0) return null;
           return (
-            <section key={status} className='space-y-3'>
+            <section key={title} className='space-y-3'>
               <h2 className='text-sm font-semibold text-gray-900'>
                 {title}{' '}
                 <span className='font-normal text-gray-500'>
@@ -178,6 +189,7 @@ function NightCard({
 }) {
   const { event, numbers, comparison, status } = night;
   const href = `/night/${night.tenantSlug}/${event.id}` as Route;
+  const { countsUntil } = nightSchedule(event);
 
   return (
     <article className='flex min-w-0 flex-col gap-3 rounded-xl border border-stroke bg-white p-4 shadow-sm'>
@@ -209,7 +221,7 @@ function NightCard({
           {numbers.paid && (
             <Figure
               label='Recaudado'
-              value={formatMoneyShort(numbers.raised)}
+              value={formatMoneyCompact(numbers.raised)}
             />
           )}
         </dl>
@@ -222,7 +234,7 @@ function NightCard({
               hint={`de ${formatCount(numbers.valid)} entradas`}
             />
             <Figure
-              label={status === 'live' ? 'Por llegar' : 'No vinieron'}
+              label={status === 'closed' ? 'No vinieron' : 'Por llegar'}
               value={formatCount(numbers.pending)}
             />
           </dl>
@@ -230,27 +242,33 @@ function NightCard({
             <AttendanceBar
               rate={numbers.attendance}
               expected={comparison?.expected}
-              label={`Asistencia ${formatRate(numbers.attendance)}`}
+              label={`Asistencia ${formatPercent(numbers.attendance)}`}
             />
             <p className='text-xs text-gray-600'>
               <span className='font-medium text-gray-900'>
-                {formatRate(numbers.attendance)}
+                {formatPercent(numbers.attendance)}
               </span>{' '}
               de asistencia
               {comparison?.expected != null &&
-                ` · a esta hora se esperaba ${formatRate(comparison.expected)}`}
-              {status === 'closed' &&
+                ` · a esta hora se esperaba ${formatPercent(comparison.expected)}`}
+              {status !== 'live' &&
                 comparison &&
-                ` · ${previousNightsLabel(comparison.nights)} ${comparison.nights === 1 ? 'cerró' : 'cerraron'} en ${formatRate(comparison.finalRate)}`}
+                ` · ${pastDatesText(comparison)}: ${formatPercent(comparison.attendanceMean)}${comparison.dates > 1 ? ' en promedio' : ''}`}
             </p>
+            {status === 'after' && countsUntil && (
+              <p className='text-xs text-gray-500'>
+                Hasta las {formatTime(countsUntil)} pueden sumar escaneos de
+                celulares que suben tarde.
+              </p>
+            )}
           </div>
           {status === 'live' && (
             <div className='space-y-1'>
               <PaceLabel pace={comparison?.pace ?? null} />
               {comparison && (
                 <p className='text-xs text-gray-500'>
-                  Contra {previousNightsLabel(comparison.nights)}, a la misma
-                  hora desde que empezó.
+                  Contra {pastDatesText(comparison)}, a la misma hora desde que
+                  empezó.
                 </p>
               )}
             </div>
@@ -261,11 +279,11 @@ function NightCard({
       <div className='mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-stroke pt-3 text-xs text-gray-500'>
         <span className='min-w-0'>
           {numbers?.lastEntryAt && status !== 'upcoming'
-            ? `Último ingreso ${status === 'live' ? fromNow(numbers.lastEntryAt, now) : `a las ${formatNightDate(numbers.lastEntryAt, 'HH:mm')}`}`
+            ? `Último ingreso ${status === 'live' ? fromNow(numbers.lastEntryAt, now) : `a las ${formatTime(numbers.lastEntryAt)}`}`
             : null}
           {numbers?.paid &&
             status !== 'upcoming' &&
-            `${numbers.lastEntryAt ? ' · ' : ''}Recaudado ${formatMoneyShort(numbers.raised)}`}
+            `${numbers.lastEntryAt ? ' · ' : ''}Recaudado ${formatMoneyCompact(numbers.raised)}`}
         </span>
         <Link
           href={href}
