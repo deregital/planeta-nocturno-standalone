@@ -25,6 +25,7 @@ import { at, insertGroup } from '@tests/night-metrics/seed';
 import {
   getSeasonReport,
   percentOf,
+  rangeFooter,
   SEASON_BEST_ATTENDANCE_MIN_TICKETS,
   seasonSummary,
   type SeasonNight,
@@ -430,6 +431,12 @@ describe('getSeasonReport: asistencia, promedios y mejores fechas', () => {
       open: { dates: 1, valid: 2, entered: 1 },
       upcoming: { dates: 1, valid: 1 },
     });
+    // El pie de la tabla: "Fechas cerradas" con 86 % y "Total" sin %, así
+    // el rango tiene una sola asistencia.
+    assert.deepEqual(rangeFooter(summary.attendance), {
+      closedRow: true,
+      totalPercent: null,
+    });
   });
 
   it('promedia por fecha sólo las cerradas; lo cobrado, las que tuvieron venta', async () => {
@@ -468,6 +475,11 @@ describe('getSeasonReport: asistencia, promedios y mejores fechas', () => {
       report.summary.attendance.closed.percent,
       percentOf(report.totals.tickets.entered, report.totals.tickets.valid),
     );
+    // Todas cerradas: una sola fila, "Total", con ese mismo %.
+    assert.deepEqual(rangeFooter(report.summary.attendance), {
+      closedRow: false,
+      totalPercent: 70,
+    });
   });
 
   it('un rango sin noches vuelve vacío', async () => {
@@ -571,6 +583,11 @@ describe('seasonSummary', () => {
       },
       averages: { valid: 0, entered: 0, raised: null },
       best: { entered: [], attendance: [], raised: [] },
+    });
+    // Ninguna cerrada: ni fila de cerradas ni % en "Total".
+    assert.deepEqual(rangeFooter(summary.attendance), {
+      closedRow: false,
+      totalPercent: null,
     });
   });
 });

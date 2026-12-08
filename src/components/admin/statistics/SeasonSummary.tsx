@@ -44,6 +44,7 @@ import {
   formatMoney,
   formatPercent,
   formatShare,
+  rangeFooter,
   todayNightKey,
 } from '@/lib/night-stats';
 import { cn } from '@/lib/utils';
@@ -601,6 +602,7 @@ function NightsTableSection({
   const paid = season.hasPaidTickets;
   const rows = [...season.nights].reverse();
   const visible = showAll ? rows : rows.slice(0, NIGHTS_SHOWN);
+  const footer = rangeFooter(season.summary.attendance);
   return (
     <Section
       title='Todos los eventos'
@@ -666,10 +668,7 @@ function NightsTableSection({
           ))}
         </TableBody>
         <TableFooter>
-          {season.summary.attendance.closed.dates > 0 &&
-            season.summary.closed < season.nights.length && (
-              <ClosedDatesRow season={season} />
-            )}
+          {footer.closedRow && <ClosedDatesRow season={season} />}
           <TableRow>
             <TableCell className='font-medium'>Total</TableCell>
             <TableCell className='text-right font-medium tabular-nums'>
@@ -678,12 +677,21 @@ function NightsTableSection({
             <TableCell className='text-right font-medium tabular-nums'>
               {formatCount(season.totals.tickets.entered)}
             </TableCell>
-            <TableCell className='text-right font-medium tabular-nums'>
-              {formatShare(
-                season.totals.tickets.entered,
-                season.totals.tickets.valid,
-              )}
-            </TableCell>
+            {footer.totalPercent === null ? (
+              <TableCell
+                className='text-right font-medium text-gray-500'
+                title='Sin asistencia: incluye fechas que todavía no cerraron'
+              >
+                <span aria-hidden>—</span>
+                <span className='sr-only'>
+                  Sin asistencia: incluye fechas que todavía no cerraron
+                </span>
+              </TableCell>
+            ) : (
+              <TableCell className='text-right font-medium tabular-nums'>
+                {formatPercent(footer.totalPercent)}
+              </TableCell>
+            )}
             {paid && (
               <TableCell className='text-right font-medium tabular-nums'>
                 {formatMoney(season.totals.raised)}
@@ -696,9 +704,10 @@ function NightsTableSection({
       <p className='text-xs text-gray-600'>
         Volvieron: de las personas que ingresaron en esa fecha (por DNI),
         cuántas ya habían ingresado a un evento de una fecha anterior.
-        {season.summary.closed < season.nights.length &&
-          season.summary.attendance.closed.dates > 0 &&
-          ' «Fechas cerradas» suma sólo las que ya no cambian: es la asistencia del rango.'}
+        {footer.closedRow
+          ? ' La asistencia del rango es la de «Fechas cerradas», las que ya no cambian: «Total» suma también las que todavía no cerraron, así que no lleva %.'
+          : footer.totalPercent === null &&
+            ' «Total» suma fechas que todavía no cerraron, así que no lleva %.'}
       </p>
       {rows.length > NIGHTS_SHOWN && (
         <Button

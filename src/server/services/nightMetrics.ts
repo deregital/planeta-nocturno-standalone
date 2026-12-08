@@ -38,6 +38,7 @@ import {
   percentOf,
   type RangeAttendance,
   rangeAttendance,
+  rangeFooter,
 } from '@/lib/night-stats';
 import { notWithdrawn } from '@/server/services/withdrawal';
 
@@ -99,6 +100,7 @@ export {
   percentOf,
   type RangeAttendance,
   rangeAttendance,
+  rangeFooter,
 };
 /** Tope de cada consulta, salvo que quien llama pida otro. */
 const DEFAULT_STATEMENT_TIMEOUT_MS = 10_000;
