@@ -2,7 +2,6 @@ import { headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 import { NuqsAdapter } from 'nuqs/adapters/next/app';
 import { Suspense } from 'react';
-import { eq } from 'drizzle-orm';
 
 import GoBack from '@/components/common/GoBack';
 import { EventBasicInformation } from '@/components/event/individual/EventBasicInformation';
@@ -17,11 +16,15 @@ import { ChiefOrganizerEventView } from '@/components/organization/event/ChiefOr
 import { CopyUrl } from '@/components/organization/event/CopyUrl';
 import { InvitationTicketTableWrapper } from '@/components/organization/event/InvitationTicketTableWrapper';
 import { getChiefDistributableTicketPool } from '@/lib/chief-organizer-event';
-import { user } from '@/drizzle/schema';
+import { isNightTicket } from '@/lib/night-ticket-group';
 import { hasPermission, type TenantPermission } from '@/lib/rbac/permissions';
 import { auth } from '@/server/auth';
 import { getCurrentRequestContext } from '@/server/instance/resolve-request-context';
 import { canScanEvent, requirePagePermission } from '@/server/rbac/guards';
+import {
+  getEventTicketSummary,
+  organizerScopeIds,
+} from '@/server/services/eventTicketSummary';
 import { trpc } from '@/server/trpc/server';
 import {
   ORGANIZER_CODE_QUERY_PARAM,
@@ -79,40 +82,21 @@ export default async function EventPage({
 
   const organizerEventUrl = `${origin}/event/${event.slug}?${ORGANIZER_CODE_QUERY_PARAM}=${myCode}${ticketParam}`;
 
-  // Quien lidera un equipo ve las ventas de sus organizadores
-  const myOrganizerIds = isTeamLead
-    ? event.eventXorganizers
-        .filter((eo) => eo.user.chiefOrganizerId === session?.user.id)
-        .map((eo) => eo.user.id)
-    : [];
-
-  // Filtrar tickets: chief organizer ve los de sus organizadores, organizador ve solo los suyos
-  const isMyTicketGroup = (tg: (typeof event.ticketGroups)[number]) =>
-    isTeamLead
-      ? myOrganizerIds.includes(tg.invitedById ?? '')
-      : tg.invitedById === session?.user.id;
-  // Igual que en /admin/event: una compra sin pagar no cuenta como emitida,
-  // salvo el cobro en el lugar.
-  const myTickets = event.ticketGroups
-    .filter((tg) => !tg.isOrganizerGroup)
-    .filter(isMyTicketGroup)
-    .filter((tg) => tg.status !== 'BOOKED' || tg.paymentMethod === 'ON_SITE')
-    .flatMap((tg) => tg.emittedTickets);
+  // Quien lidera un equipo ve sus ventas y las de todo su equipo, esté o no
+  // asignado cada organizador a este evento: la línea de entradas e ingresos,
+  // la lista de ventas (emittedTickets.getByEventId), el sorteo y las
+  // respuestas del formulario usan el mismo alcance.
+  const { db } = await getCurrentRequestContext();
+  const scopeIds = await organizerScopeIds(db, access.userId, isTeamLead);
+  // Mismas cuentas que Estadísticas, /control y Pluto.
+  const ticketSummary = await getEventTicketSummary(db, event.id, {
+    kind: 'invitedBy',
+    userIds: scopeIds,
+  });
 
   // Sorteo y respuestas del formulario: con "Ver todas las ventas" cubren todo
   // el evento; si no, solo las compras que el organizador ya ve en su lista.
-  // Mismo alcance que la lista de ventas (emittedTickets.getByEventId): el
-  // jefe ve sus propias ventas y las de todo su equipo, esté o no asignado
-  // cada organizador a este evento.
-  const visibleSellerIds = new Set<string>([access.userId]);
-  if (isTeamLead && !can('tickets:read_all')) {
-    const { db } = await getCurrentRequestContext();
-    const team = await db.query.user.findMany({
-      where: eq(user.chiefOrganizerId, access.userId),
-      columns: { id: true },
-    });
-    for (const member of team) visibleSellerIds.add(member.id);
-  }
+  const visibleSellerIds = new Set<string>(scopeIds);
   const visibleTicketGroups = event.ticketGroups
     .filter((tg) => !tg.isOrganizerGroup)
     .filter(
@@ -122,7 +106,7 @@ export default async function EventPage({
   // Igual que en /admin/event: una compra sin pagar no entra al sorteo, salvo
   // el cobro en el lugar.
   const raffleTickets = visibleTicketGroups
-    .filter((tg) => tg.status !== 'BOOKED' || tg.paymentMethod === 'ON_SITE')
+    .filter(isNightTicket)
     .flatMap((tg) => tg.emittedTickets)
     .map((ticket) => ({
       shortId: ticket.shortId,
@@ -158,10 +142,12 @@ export default async function EventPage({
       <GoBack route='/organization' className='ml-4' />
       <div className='flex flex-col items-center my-4'>
         <EventBasicInformation event={event} />
-        <QuantityTicketsEmitted
-          tickets={myTickets}
-          maxAvailable={maxAvailable}
-        />
+        {ticketSummary && (
+          <QuantityTicketsEmitted
+            summary={ticketSummary}
+            maxAvailable={maxAvailable}
+          />
+        )}
       </div>
       {(showTraditionalLinks || showScan || showRaffle) && (
         <div className='w-full px-4 text-center'>

@@ -27,6 +27,7 @@ import {
   getTotalTicketsWithoutOrganizer,
   mapEventOrganizersToSchema,
 } from '@/lib/event-organizers';
+import { isNightTicket } from '@/lib/night-ticket-group';
 import { hasPermission, type TenantPermission } from '@/lib/rbac/permissions';
 import { getCurrentRequestContext } from '@/server/instance/resolve-request-context';
 import {
@@ -34,6 +35,7 @@ import {
   canScanEvent,
   requirePagePermission,
 } from '@/server/rbac/guards';
+import { getEventTicketSummary } from '@/server/services/eventTicketSummary';
 import { trpc } from '@/server/trpc/server';
 
 async function EventDetails({ slug }: { slug: string }) {
@@ -47,13 +49,9 @@ async function EventDetails({ slug }: { slug: string }) {
   }
 
   // Las entradas de una compra sin pagar ya existen (se crean al tocar COMPRAR):
-  // no cuentan como emitidas ni entran al sorteo. Las de cobro en el lugar sí.
+  // no entran al sorteo. Las de cobro en el lugar sí.
   const tickets = event.ticketGroups
-    .filter(
-      (tg) =>
-        !tg.isOrganizerGroup &&
-        (tg.status !== 'BOOKED' || tg.paymentMethod === 'ON_SITE'),
-    )
+    .filter(isNightTicket)
     .flatMap((tg) => tg.emittedTickets);
   const maxAvailable =
     event.inviteCondition === 'INVITATION'
@@ -66,9 +64,6 @@ async function EventDetails({ slug }: { slug: string }) {
             maxAvailable: tt.maxAvailable,
           })),
         );
-  const organizerTickets = event.ticketGroups
-    .filter((tg) => tg.isOrganizerGroup)
-    .flatMap((tg) => tg.emittedTickets);
 
   const answeredQuestionIds = new Set(
     event.ticketGroups.flatMap((tg) =>
@@ -80,8 +75,12 @@ async function EventDetails({ slug }: { slug: string }) {
       !eventQuestion.isDeleted || answeredQuestionIds.has(eventQuestion.id),
   );
 
-  const { instance } = await getCurrentRequestContext();
+  const { db, instance } = await getCurrentRequestContext();
   const origin = instance.publicUrl;
+  // Mismas cuentas que Estadísticas, /control y Pluto.
+  const ticketSummary = can('events:statistics')
+    ? await getEventTicketSummary(db, event.id, { kind: 'all' })
+    : null;
   // Mismo criterio que la página de escaneo: personal u organizador asignado.
   const showScan = await canScanEvent(access, event.id);
 
@@ -92,11 +91,11 @@ async function EventDetails({ slug }: { slug: string }) {
       </div>
       <div className='flex flex-col items-center mt-4'>
         <EventBasicInformation event={event} />
-        {can('events:statistics') && (
+        {ticketSummary && (
           <QuantityTicketsEmitted
-            tickets={tickets}
-            organizerTickets={organizerTickets}
+            summary={ticketSummary}
             maxAvailable={maxAvailable}
+            showOrganizers
           />
         )}
         {can('statistics:read') && (
