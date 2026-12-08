@@ -17,6 +17,7 @@ import {
   matchesSearch,
   sortGuests,
   type Guest,
+  type GuestFilter,
   type GuestStatus,
 } from '@/lib/my-guests';
 
@@ -48,12 +49,32 @@ describe('countGuests', () => {
       guest('C', 'pending'),
       guest('D', 'outsideWindow'),
     ];
-    assert.deepEqual(countGuests(guests), { valid: 4, entered: 2 });
+    assert.deepEqual(countGuests(guests), {
+      valid: 4,
+      entered: 2,
+      pending: 1,
+      outsideWindow: 1,
+    });
     assert.equal(enteredPercent(countGuests(guests)), 50);
   });
 
+  it('entraron + fuera de horario + faltan = todas, como nightMetrics', () => {
+    const { valid, entered, outsideWindow, pending } = countGuests([
+      guest('A', 'entered'),
+      guest('B', 'outsideWindow'),
+      guest('C', 'outsideWindow'),
+      guest('D', 'pending'),
+    ]);
+    assert.equal(entered + outsideWindow + pending, valid);
+  });
+
   it('sin invitados da 0 de 0 y 0 %', () => {
-    assert.deepEqual(countGuests([]), { valid: 0, entered: 0 });
+    assert.deepEqual(countGuests([]), {
+      valid: 0,
+      entered: 0,
+      pending: 0,
+      outsideWindow: 0,
+    });
     assert.equal(enteredPercent({ valid: 0, entered: 0 }), 0);
   });
 });
@@ -63,10 +84,16 @@ describe('matchesFilter', () => {
   const pending = guest('B', 'pending');
   const outside = guest('C', 'outsideWindow');
 
-  it('"Faltan entrar" incluye las escaneadas fuera de horario', () => {
+  it('"Faltan entrar" son sólo las que nunca se escanearon', () => {
     assert.equal(matchesFilter(entered, 'missing'), false);
     assert.equal(matchesFilter(pending, 'missing'), true);
-    assert.equal(matchesFilter(outside, 'missing'), true);
+    assert.equal(matchesFilter(outside, 'missing'), false);
+  });
+
+  it('las escaneadas fuera de horario tienen su propio filtro', () => {
+    assert.equal(matchesFilter(outside, 'outsideWindow'), true);
+    assert.equal(matchesFilter(entered, 'outsideWindow'), false);
+    assert.equal(matchesFilter(pending, 'outsideWindow'), false);
   });
 
   it('"Entraron" son sólo las del horario y "Todos" todas', () => {
@@ -77,12 +104,19 @@ describe('matchesFilter', () => {
     }
   });
 
-  it('entraron + faltan = todos', () => {
+  it('entraron + faltan + fuera de horario = todos, y cada filtro da su cuenta', () => {
     const guests = [entered, pending, outside, guest('D', 'entered')];
-    const count = (filter: 'all' | 'missing' | 'entered') =>
+    const count = (filter: GuestFilter) =>
       guests.filter((g) => matchesFilter(g, filter)).length;
-    assert.equal(count('entered') + count('missing'), count('all'));
-    assert.equal(count('entered'), countGuests(guests).entered);
+    assert.equal(
+      count('entered') + count('missing') + count('outsideWindow'),
+      count('all'),
+    );
+    const total = countGuests(guests);
+    assert.equal(count('all'), total.valid);
+    assert.equal(count('entered'), total.entered);
+    assert.equal(count('missing'), total.pending);
+    assert.equal(count('outsideWindow'), total.outsideWindow);
   });
 });
 
@@ -151,6 +185,10 @@ describe('groupGuests', () => {
     assert.equal(
       groups.reduce((sum, g) => sum + g.valid, 0),
       total.valid,
+    );
+    assert.equal(
+      groups.reduce((sum, g) => sum + g.pending, 0),
+      total.pending,
     );
   });
 

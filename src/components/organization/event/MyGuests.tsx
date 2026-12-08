@@ -32,7 +32,11 @@ const TIME_ZONE = 'America/Argentina/Buenos_Aires';
 const SEARCH_FROM = 8;
 const REFRESH_MS = 30_000;
 
-const FILTERS: { value: GuestFilter; label: string }[] = [
+/** Las escaneadas fuera de horario tienen su propio botón, sólo si hay. */
+const FILTERS: {
+  value: Exclude<GuestFilter, 'outsideWindow'>;
+  label: string;
+}[] = [
   { value: 'all', label: 'Todos' },
   { value: 'missing', label: 'Faltan entrar' },
   { value: 'entered', label: 'Entraron' },
@@ -94,7 +98,7 @@ function GuestStatusLabel({ guest }: { guest: Guest }) {
       <span className='flex flex-col items-end'>
         <span
           className='font-medium text-amber-700'
-          title='Se escaneó fuera del horario del evento: no cuenta como ingreso'
+          title='Se escaneó fuera del horario del evento: no cuenta como ingreso ni falta entrar'
         >
           Fuera de horario
         </span>
@@ -168,8 +172,9 @@ function GuestList({
 
 function emptyMessageFor(filter: GuestFilter, searching: boolean) {
   if (searching) return 'Nadie con ese nombre.';
-  if (filter === 'missing') return 'Ya entraron todos.';
+  if (filter === 'missing') return 'No falta entrar nadie.';
   if (filter === 'entered') return 'Todavía no entró nadie.';
+  if (filter === 'outsideWindow') return 'Ninguna escaneada fuera de horario.';
   return 'Sin invitados.';
 }
 
@@ -212,12 +217,15 @@ export function MyGuests({
   const title = isTeamLead ? 'Invitados de tu equipo' : 'Mis invitados';
   const searching = search.trim() !== '';
   const emptyMessage = emptyMessageFor(filter, searching);
-  const missing = total.valid - total.entered;
+  // Todos = Faltan entrar + Entraron + escaneadas fuera de horario, como en
+  // las demás pantallas (nightMetrics).
   const filterCount: Record<GuestFilter, number> = {
     all: total.valid,
-    missing,
+    missing: total.pending,
     entered: total.entered,
+    outsideWindow: total.outsideWindow,
   };
+  const outsideActive = filter === 'outsideWindow';
 
   return (
     <section className='mx-auto flex w-full max-w-3xl flex-col gap-3 px-4'>
@@ -279,6 +287,33 @@ export function MyGuests({
               );
             })}
           </div>
+
+          {total.outsideWindow > 0 && (
+            <button
+              type='button'
+              aria-pressed={outsideActive}
+              onClick={() => setFilter(outsideActive ? 'all' : 'outsideWindow')}
+              className={cn(
+                'flex items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors',
+                outsideActive
+                  ? 'bg-amber-100 text-amber-900'
+                  : 'text-accent/80 hover:bg-accent-ultra-light',
+              )}
+            >
+              <CircleAlert
+                className='mt-0.5 size-4 shrink-0 text-amber-600'
+                aria-hidden
+              />
+              <span>
+                <span className='font-semibold tabular-nums'>
+                  {total.outsideWindow}
+                </span>{' '}
+                {total.outsideWindow === 1
+                  ? 'escaneada fuera de horario: no cuenta como ingreso.'
+                  : 'escaneadas fuera de horario: no cuentan como ingreso.'}
+              </span>
+            </button>
+          )}
 
           {guests.length > SEARCH_FROM && (
             <div className='relative'>

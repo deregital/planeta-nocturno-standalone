@@ -23,7 +23,12 @@ import {
 } from '@tests/load/lib/db';
 import { insertEvent, insertUser } from '@tests/load/lib/seed';
 import { at, insertGroup, START } from '@tests/night-metrics/seed';
-import { countGuests, groupGuests, type Guest } from '@/lib/my-guests';
+import {
+  countGuests,
+  groupGuests,
+  matchesFilter,
+  type Guest,
+} from '@/lib/my-guests';
 import { getNightMetrics } from '@/server/services/nightMetrics';
 
 const DAY = 24 * 60;
@@ -233,15 +238,15 @@ async function assertMatchesNightMetrics(
   assert.deepEqual(countGuests(guests), {
     valid: metrics.tickets.valid,
     entered: metrics.tickets.entered,
+    pending: metrics.tickets.pending,
+    outsideWindow: metrics.tickets.scannedOutsideWindow,
   });
-  assert.equal(
-    guests.filter((g) => g.status === 'outsideWindow').length,
-    metrics.tickets.scannedOutsideWindow,
-  );
-  assert.equal(
-    guests.filter((g) => g.status === 'pending').length,
-    metrics.tickets.pending,
-  );
+  // Lo que muestra cada filtro de la pantalla.
+  const shown = (filter: 'missing' | 'entered' | 'outsideWindow') =>
+    guests.filter((g) => matchesFilter(g, filter)).length;
+  assert.equal(shown('missing'), metrics.tickets.pending);
+  assert.equal(shown('entered'), metrics.tickets.entered);
+  assert.equal(shown('outsideWindow'), metrics.tickets.scannedOutsideWindow);
   return metrics;
 }
 
@@ -266,6 +271,32 @@ describe('organizer.getMyGuests', () => {
       to: metrics.entryWindow.to,
     });
     assert.deepEqual(result.entryWindow, { from: at(-360), to: at(840) });
+  });
+
+  it('con escaneos fuera de horario, "Faltan entrar" es el pending de nightMetrics', async () => {
+    // Beto: tres entraron, una se escaneó un minuto después de cerrar y una
+    // (a cobrar en el lugar) nunca se escaneó. Antes "Faltan entrar" daba 2
+    // (todas menos las que entraron); las demás pantallas, 1.
+    const result = await organizerFor(betoId).organizer.getMyGuests(night);
+    assert.equal(result.isTeam, false);
+    const metrics = await assertMatchesNightMetrics(
+      night,
+      [betoId],
+      result.guests,
+    );
+    assert.deepEqual(
+      {
+        valid: metrics.tickets.valid,
+        entered: metrics.tickets.entered,
+        pending: metrics.tickets.pending,
+        scannedOutsideWindow: metrics.tickets.scannedOutsideWindow,
+      },
+      { valid: 5, entered: 3, pending: 1, scannedOutsideWindow: 1 },
+    );
+    assert.deepEqual(
+      result.guests.filter((g) => matchesFilter(g, 'missing')).map((g) => g.id),
+      [ticketIds.betoOnSite],
+    );
   });
 
   it('la hora de ingreso es el primer escaneo (o la guardada, sin historial)', async () => {

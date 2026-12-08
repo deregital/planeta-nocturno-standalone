@@ -6,11 +6,12 @@
  */
 
 /**
+ * Los mismos estados que cuenta nightMetrics.ts en `tickets`:
  * - `entered`: su primer escaneo cae dentro del horario de ingreso del
- *   evento (la definición de las métricas de la noche, nightMetrics.ts).
- * - `pending`: todavía no se escaneó.
+ *   evento.
+ * - `pending`: nunca se escaneó ("Faltan entrar").
  * - `outsideWindow`: se escaneó, pero fuera de ese horario (una prueba): no
- *   cuenta como ingreso.
+ *   cuenta como ingreso ni falta entrar (`scannedOutsideWindow`).
  */
 export type GuestStatus = 'entered' | 'pending' | 'outsideWindow';
 
@@ -41,9 +42,18 @@ export type MyGuests = {
   guests: Guest[];
 };
 
-export type GuestCount = { valid: number; entered: number };
+/**
+ * Como `tickets` de nightMetrics, así todas las pantallas dan lo mismo:
+ * `entered + outsideWindow + pending = valid`.
+ */
+export type GuestCount = {
+  valid: number;
+  entered: number;
+  pending: number;
+  outsideWindow: number;
+};
 
-export type GuestFilter = 'all' | 'missing' | 'entered';
+export type GuestFilter = 'all' | 'missing' | 'entered' | 'outsideWindow';
 
 export type GuestGroup = GuestOrganizer &
   GuestCount & {
@@ -51,19 +61,24 @@ export type GuestGroup = GuestOrganizer &
   };
 
 export function countGuests(guests: Guest[]): GuestCount {
-  let entered = 0;
-  for (const guest of guests) {
-    if (guest.status === 'entered') entered += 1;
-  }
-  return { valid: guests.length, entered };
+  const count = {
+    valid: guests.length,
+    entered: 0,
+    pending: 0,
+    outsideWindow: 0,
+  };
+  for (const guest of guests) count[guest.status] += 1;
+  return count;
 }
 
-/** "Faltan entrar" son todas las que no entraron, escaneadas fuera de horario incluidas. */
+/**
+ * "Faltan entrar" son las que nunca se escanearon, como `pending` de
+ * nightMetrics. Las escaneadas fuera de horario tienen su propio filtro.
+ */
 export function matchesFilter(guest: Guest, filter: GuestFilter) {
   if (filter === 'all') return true;
-  return filter === 'entered'
-    ? guest.status === 'entered'
-    : guest.status !== 'entered';
+  if (filter === 'missing') return guest.status === 'pending';
+  return guest.status === filter;
 }
 
 function normalize(text: string) {
@@ -135,7 +150,10 @@ export function isEntryWindowLive(
   return (from === null || now >= from) && (to === null || now <= to);
 }
 
-/** Qué parte entró, de 0 a 100 (como attendanceRate de nightMetrics). */
-export function enteredPercent({ valid, entered }: GuestCount) {
+/** Qué parte entró, de 0 a 100, para el ancho de la barra (no se muestra). */
+export function enteredPercent({
+  valid,
+  entered,
+}: Pick<GuestCount, 'valid' | 'entered'>) {
   return valid > 0 ? (entered / valid) * 100 : 0;
 }
