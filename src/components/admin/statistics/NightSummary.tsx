@@ -41,25 +41,27 @@ import {
   formatDay,
   formatMoney,
   formatMoneyCompact,
+  formatPercent,
   formatShare,
   formatTime,
   formatTimeWithSeconds,
   GENDER_LABELS,
+  paceOf,
 } from '@/lib/night-stats';
 import { cn } from '@/lib/utils';
 import { type RouterOutputs } from '@/server/routers/app';
 import { trpc } from '@/server/trpc/client';
 
 type Report = NonNullable<RouterOutputs['statistics']['getNightReport']>;
-type Baseline = RouterOutputs['statistics']['getEntryBaseline'];
+type Baseline = RouterOutputs['statistics']['getBaseline'];
 type Night = RouterOutputs['statistics']['getNights']['nights'][number];
 
 /** Cada cuánto se actualiza: en vivo seguido, después más tranquilo, cerrada nunca. */
 function refreshInterval(report: Report | null | undefined) {
   if (!report) return false;
-  if (report.phase === 'live') return 30_000;
-  if (report.phase === 'after') return 60_000;
-  if (report.phase === 'before' && report.startsAt) {
+  if (report.status === 'live') return 30_000;
+  if (report.status === 'after') return 60_000;
+  if (report.status === 'upcoming' && report.startsAt) {
     const untilStart =
       new Date(report.startsAt).getTime() - new Date(report.asOf).getTime();
     return untilStart < 6 * 3_600_000 ? 60_000 : false;
@@ -115,7 +117,7 @@ export function NightSummary() {
       refetchInterval: (query) => refreshInterval(query.state.data),
     },
   );
-  const baselineQuery = trpc.statistics.getEntryBaseline.useQuery(
+  const baselineQuery = trpc.statistics.getBaseline.useQuery(
     { eventIds },
     { enabled: eventIds.length > 0, staleTime: 10 * 60_000 },
   );
@@ -259,23 +261,9 @@ function ReportSkeleton() {
   );
 }
 
-/** La parte de las entradas que entró hasta este momento en las noches anteriores. */
-function baselineShareUntil(
-  baseline: Baseline,
-  startsAt: string | null,
-  asOf: string,
-) {
-  if (!startsAt) return null;
-  const minutes =
-    (new Date(asOf).getTime() - new Date(startsAt).getTime()) / 60_000;
-  return baseline.curve
-    .filter((step) => step.offsetMinutes + 15 <= minutes)
-    .reduce((sum, step) => sum + step.share, 0);
-}
-
 function PhaseLine({ report }: { report: Report }) {
   const updated = `Actualizado ${formatTimeWithSeconds(report.asOf)}`;
-  if (report.phase === 'live') {
+  if (report.status === 'live') {
     return (
       <p className='flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-gray-600'>
         <span className='inline-flex items-center gap-1.5 font-medium text-green-700'>
@@ -289,7 +277,7 @@ function PhaseLine({ report }: { report: Report }) {
       </p>
     );
   }
-  if (report.phase === 'after') {
+  if (report.status === 'after') {
     return (
       <p className='text-sm text-gray-600'>
         <span className='font-medium text-gray-900'>Terminó.</span> Hasta las{' '}
@@ -298,7 +286,7 @@ function PhaseLine({ report }: { report: Report }) {
       </p>
     );
   }
-  if (report.phase === 'before') {
+  if (report.status === 'upcoming') {
     return (
       <p className='text-sm text-gray-600'>
         <span className='font-medium text-gray-900'>Todavía no empezó:</span>{' '}
@@ -324,23 +312,25 @@ function NightReportView({
   onSelectEvent: (id: string) => void;
 }) {
   const { tickets, organizers, unpaid } = report.totals;
-  const open = report.phase !== 'closed';
-  const pastNights = baseline?.nights.length ?? 0;
-  const attendance = tickets.valid > 0 ? tickets.entered / tickets.valid : 0;
+  const open = report.status !== 'closed';
+  const pastNights = baseline?.dates.length ?? 0;
   const unpaidTotal =
     unpaid.mercadoPago + unpaid.transfer + unpaid.checkout + unpaid.other;
 
   let attendanceDetail: React.ReactNode = null;
-  if (baseline && pastNights > 0) {
+  if (baseline?.attendance && pastNights > 0) {
     const nightsText = pastNightsText(baseline, { noun: false });
-    const soFar =
-      report.phase === 'live' || report.phase === 'after'
-        ? baselineShareUntil(baseline, report.startsAt, report.asOf)
+    // En vivo, contra lo que había entrado a esta misma altura (interpolado
+    // dentro del tramo de 15 minutos).
+    const pace =
+      report.status === 'live'
+        ? paceOf(baseline, tickets, report.startsAt, report.asOf)
         : null;
-    attendanceDetail =
-      soFar !== null && report.phase === 'live'
-        ? `A esta hora, ${nightsText} iban por ${formatShare(soFar, 1)}`
-        : `${pastNights === 1 ? 'La fecha anterior' : `Promedio de ${nightsText}`}: ${formatShare(baseline.attendance, 100)}`;
+    attendanceDetail = pace
+      ? `A esta hora, ${nightsText} iban por ${formatShare(pace.expectedShare, 1)}`
+      : pastNights === 1
+        ? `La fecha anterior: ${formatPercent(baseline.attendance.mean)}`
+        : `Promedio por fecha de ${nightsText}: ${formatPercent(baseline.attendance.mean)}`;
   }
 
   const aside = [
@@ -385,7 +375,11 @@ function NightReportView({
         />
         <StatTile
           label='Asistencia'
-          value={report.phase === 'before' ? '-' : formatShare(attendance, 1)}
+          value={
+            report.status === 'upcoming'
+              ? '-'
+              : formatShare(tickets.entered, tickets.valid)
+          }
           detail={attendanceDetail}
         />
       </div>
@@ -429,7 +423,7 @@ function NightReportView({
 
 /** "las últimas 6 fechas", "la fecha anterior con invitaciones". */
 function pastNightsText(baseline: Baseline, { noun = true } = {}) {
-  const count = baseline.nights.length;
+  const count = baseline.dates.length;
   const kind =
     baseline.sameKind && baseline.invitationOnly ? ' con invitaciones' : '';
   return count === 1
@@ -439,7 +433,7 @@ function pastNightsText(baseline: Baseline, { noun = true } = {}) {
 
 /** Si no hay fechas anteriores del mismo tipo, con cuáles se compara. */
 function baselineKindNote(baseline: Baseline) {
-  if (baseline.sameKind || baseline.nights.length === 0) return '';
+  if (baseline.sameKind || baseline.dates.length === 0) return '';
   return baseline.invitationOnly
     ? ' Todavía no hay otra fecha sólo con invitaciones: se compara con las de venta.'
     : ' Todavía no hay otra fecha con venta: se compara con las de invitaciones.';
@@ -455,7 +449,7 @@ function EntriesSection({
   className?: string;
 }) {
   const { perStep, peak, quartiles } = report.entries;
-  const pastNights = baseline?.nights.length ?? 0;
+  const pastNights = baseline?.dates.length ?? 0;
   const showBaseline =
     pastNights > 0 && report.totals.tickets.valid > 0 && !!report.startsAt;
   const hasEntries = perStep.length > 0;
@@ -471,10 +465,10 @@ function EntriesSection({
         `${formatTime(peak.at)} (${formatCount(peak.entries)} en 15 min)`,
       ],
     // Con la noche abierta, la mitad de los que entraron hasta ahora confunde.
-    report.phase === 'closed' &&
+    report.status === 'closed' &&
       quartiles && ['Entró la mitad', formatTime(quartiles.p50)],
     report.totals.lastEntryAt && [
-      report.phase === 'closed' ? 'Último ingreso' : 'Último hasta ahora',
+      report.status === 'closed' ? 'Último ingreso' : 'Último hasta ahora',
       formatTime(report.totals.lastEntryAt),
     ],
   ].filter(Boolean) as [string, string][];
@@ -485,7 +479,7 @@ function EntriesSection({
       className={className}
       description={
         showBaseline
-          ? `La línea gris es cómo entraron en promedio ${pastNightsText(baseline!)}, en proporción a estas entradas.${baselineKindNote(baseline!)}`
+          ? `La línea gris es cómo entraron ${pastNightsText(baseline!)} (promedio por fecha), en proporción a estas entradas.${baselineKindNote(baseline!)}`
           : pastNights === 0 && baseline
             ? 'Todavía no hay eventos anteriores para comparar.'
             : undefined
@@ -513,7 +507,7 @@ function EntriesSection({
             valid={report.totals.tickets.valid}
             startsAt={report.startsAt}
             asOf={report.asOf}
-            open={report.phase !== 'closed'}
+            open={report.status !== 'closed'}
           />
           {!hasEntries && (
             <p className='text-sm text-gray-600'>Todavía no ingresó nadie.</p>
@@ -676,8 +670,17 @@ function MoneySection({
 function TicketTypesSection({ report }: { report: Report }) {
   const rows = report.byTicketType;
   const paid = report.hasPaidTickets;
+  // Lo de compras sin entradas va en su fila: así la columna suma el total.
+  const unallocated = paid ? report.money.withoutTickets : 0;
   return (
-    <Section title='Por tipo de entrada'>
+    <Section
+      title='Por tipo de entrada'
+      description={
+        paid
+          ? 'Lo cobrado de cada compra se reparte entre sus entradas según el precio actual de cada tipo (el precio al que se compró no se guarda).'
+          : undefined
+      }
+    >
       {rows.length === 0 ? (
         <EmptyState>Todavía no hay entradas.</EmptyState>
       ) : (
@@ -713,8 +716,21 @@ function TicketTypesSection({ report }: { report: Report }) {
                 )}
               </TableRow>
             ))}
+            {unallocated > 0 && (
+              <TableRow>
+                <TableCell className='max-w-44 text-gray-600 sm:max-w-64'>
+                  <span className='block truncate'>Compras sin entradas</span>
+                </TableCell>
+                <TableCell className='text-right text-gray-600'>-</TableCell>
+                <TableCell className='text-right text-gray-600'>-</TableCell>
+                <TableCell className='text-right text-gray-600'>-</TableCell>
+                <TableCell className='text-right tabular-nums'>
+                  {formatMoney(unallocated)}
+                </TableCell>
+              </TableRow>
+            )}
           </TableBody>
-          {rows.length > 1 && (
+          {(rows.length > 1 || unallocated > 0) && (
             <TableFooter>
               <TableRow>
                 <TableCell className='font-medium'>Total</TableCell>
@@ -772,7 +788,7 @@ function AnticipationSection({ report }: { report: Report }) {
                   </span>
                 </div>
                 <Meter share={row.valid / total} />
-                {report.phase !== 'before' && row.valid > 0 && (
+                {report.status !== 'upcoming' && row.valid > 0 && (
                   <p className='text-xs text-gray-600 tabular-nums'>
                     Ingresó el {formatShare(row.entered, row.valid)}
                   </p>
@@ -780,7 +796,7 @@ function AnticipationSection({ report }: { report: Report }) {
               </li>
             ))}
           </ul>
-          {duringNight.valid > 0 && report.phase !== 'before' && (
+          {duringNight.valid > 0 && report.status !== 'upcoming' && (
             <p className='text-sm text-gray-600'>
               {formatCount(duringNight.valid)}{' '}
               {duringNight.valid === 1 ? 'se sacó' : 'se sacaron'} con el evento
@@ -892,7 +908,8 @@ function PeopleSection({ report }: { report: Report }) {
                 personas ({formatShare(repeat.returning, repeat.people)})
               </p>
               <p className='text-xs text-gray-600'>
-                Por DNI: entraron a otro evento anterior de la productora.
+                Por DNI: entraron a un evento de una fecha anterior de la
+                productora.
               </p>
             </div>
           )}

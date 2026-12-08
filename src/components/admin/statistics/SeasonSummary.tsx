@@ -261,7 +261,7 @@ function SeasonView({
     );
   }
 
-  const { closed, averages } = season.summary;
+  const { closed, averages, attendance } = season.summary;
   const notClosed = nights.length - closed;
   const invitationNights = nights.filter((night) => night.invitationOnly);
   const eventCount = nights.reduce(
@@ -277,7 +277,7 @@ function SeasonView({
           : `${formatCount(nights.length)} fechas entre el ${formatDay(nights[0].key)} y el ${formatDay(nights[nights.length - 1].key)}.`}
         {nights.length > 1 &&
           notClosed > 0 &&
-          ` ${notClosed === 1 ? 'Una todavía no cerró' : `${formatCount(notClosed)} todavía no cerraron`}: suma en los totales, no en los promedios.`}
+          ` ${notClosed === 1 ? 'Una todavía no cerró' : `${formatCount(notClosed)} todavía no cerraron`}: suma en los totales, no en la asistencia ni en los promedios por fecha.`}
       </p>
 
       <div
@@ -306,18 +306,14 @@ function SeasonView({
           value={formatCount(totals.tickets.valid)}
           detail={
             closed > 1
-              ? `${formatCount(Math.round(averages.valid))} por fecha, en promedio`
+              ? `Promedio por fecha: ${formatCount(Math.round(averages.valid))}`
               : undefined
           }
         />
         <StatTile
           label='Ingresaron'
           value={formatCount(totals.tickets.entered)}
-          detail={
-            closed > 1
-              ? `Asistencia promedio: ${formatPercent(averages.attendance)}`
-              : `${formatShare(totals.tickets.entered, totals.tickets.valid)} de las entradas`
-          }
+          detail={attendanceText(attendance, nights.length)}
         />
         <StatTile
           label='Personas'
@@ -329,8 +325,8 @@ function SeasonView({
             label='Cobrado'
             value={formatMoney(totals.raised)}
             detail={
-              averages.raised !== null
-                ? `${formatMoney(averages.raised)} por fecha con venta`
+              closed > 1 && averages.raised !== null
+                ? `Promedio por fecha con venta: ${formatMoney(averages.raised)}`
                 : undefined
             }
             className='col-span-2'
@@ -367,6 +363,28 @@ function SeasonView({
   );
 }
 
+/**
+ * La asistencia del rango: todos los que ingresaron sobre todas las entradas
+ * de las fechas cerradas (ver rangeAttendance), la misma que la fila
+ * "Fechas cerradas" de la tabla.
+ */
+function attendanceText(
+  attendance: Season['summary']['attendance'],
+  dates: number,
+) {
+  const { closed } = attendance;
+  if (closed.dates === 0) {
+    const open = attendance.open;
+    return open.valid > 0
+      ? `${formatShare(open.entered, open.valid)} de las entradas, hasta ahora`
+      : undefined;
+  }
+  if (closed.dates === dates) {
+    return `Asistencia: ${formatPercent(closed.percent)}`;
+  }
+  return `Asistencia de ${closed.dates === 1 ? 'la cerrada' : `las ${formatCount(closed.dates)} cerradas`}: ${formatPercent(closed.percent)}`;
+}
+
 function NightsSection({ season }: { season: Season }) {
   const [metric, setMetric] = useState<SeasonMetric>('entered');
   const metrics: { id: SeasonMetric; label: string }[] = [
@@ -376,21 +394,34 @@ function NightsSection({ season }: { season: Season }) {
       ? [{ id: 'raised' as const, label: 'Cobrado' }]
       : []),
   ];
-  const { closed, averages } = season.summary;
-  // El gráfico de asistencia va de 0 a 1.
+  const { closed, averages, attendance } = season.summary;
+  // El gráfico de asistencia va de 0 a 1: la línea es la asistencia de las
+  // cerradas juntas (la del recuadro), no un promedio de porcentajes.
   const reference =
     closed < 2
       ? null
       : metric === 'attendance'
-        ? averages.attendance / 100
+        ? attendance.closed.percent / 100
         : metric === 'raised'
           ? averages.raised
           : averages.entered;
+  const referenceLabel =
+    metric === 'attendance'
+      ? 'Asistencia de las cerradas'
+      : 'Promedio por fecha';
 
   return (
     <Section
       title='Evento por evento'
-      description={`Cada barra es una fecha, con todos sus eventos.${reference === null ? '' : ' La línea gris es el promedio de las fechas cerradas.'}`}
+      description={`Cada barra es una fecha, con todos sus eventos.${
+        reference === null
+          ? ''
+          : metric === 'attendance'
+            ? ' La línea gris es la asistencia de las fechas cerradas: todos los que ingresaron sobre todas sus entradas.'
+            : metric === 'raised'
+              ? ' La línea gris es el promedio por fecha cerrada con venta.'
+              : ' La línea gris es el promedio por fecha cerrada.'
+      }`}
     >
       <div className='flex flex-wrap items-center justify-between gap-3'>
         <div
@@ -425,7 +456,7 @@ function NightsSection({ season }: { season: Season }) {
           )}
           {reference !== null && (
             <LegendKey kind='line' color='#9ca3af'>
-              Promedio
+              {referenceLabel}
             </LegendKey>
           )}
         </div>
@@ -522,6 +553,43 @@ function BestNightsSection({
   );
 }
 
+/** Cómo se marca una fecha que todavía no cerró (ver nightStatus). */
+const STATUS_LABELS = {
+  upcoming: 'próxima',
+  live: 'en vivo',
+  after: 'abierta',
+} as const;
+
+/** Las fechas cerradas sumadas: la asistencia del rango (ver rangeAttendance). */
+function ClosedDatesRow({ season }: { season: Season }) {
+  const { closed } = season.summary.attendance;
+  const raised = season.nights
+    .filter((night) => night.status === 'closed')
+    .reduce((sum, night) => sum + night.raised, 0);
+  return (
+    <TableRow>
+      <TableCell className='font-normal text-gray-600'>
+        Fechas cerradas
+      </TableCell>
+      <TableCell className='text-right tabular-nums'>
+        {formatCount(closed.valid)}
+      </TableCell>
+      <TableCell className='text-right tabular-nums'>
+        {formatCount(closed.entered)}
+      </TableCell>
+      <TableCell className='text-right tabular-nums'>
+        {formatPercent(closed.percent)}
+      </TableCell>
+      {season.hasPaidTickets && (
+        <TableCell className='text-right tabular-nums'>
+          {formatMoney(Math.round(raised * 100) / 100)}
+        </TableCell>
+      )}
+      <TableCell />
+    </TableRow>
+  );
+}
+
 function NightsTableSection({
   season,
   onSelectNight,
@@ -564,7 +632,7 @@ function NightsTableSection({
                     })}
                     {night.status !== 'closed' && (
                       <span className='ml-1.5 text-xs font-normal text-gray-500'>
-                        {night.status === 'open' ? 'abierta' : 'próxima'}
+                        {STATUS_LABELS[night.status]}
                       </span>
                     )}
                   </span>
@@ -598,6 +666,10 @@ function NightsTableSection({
           ))}
         </TableBody>
         <TableFooter>
+          {season.summary.attendance.closed.dates > 0 &&
+            season.summary.closed < season.nights.length && (
+              <ClosedDatesRow season={season} />
+            )}
           <TableRow>
             <TableCell className='font-medium'>Total</TableCell>
             <TableCell className='text-right font-medium tabular-nums'>
@@ -623,7 +695,10 @@ function NightsTableSection({
       </Table>
       <p className='text-xs text-gray-600'>
         Volvieron: de las personas que ingresaron en esa fecha (por DNI),
-        cuántas ya habían ingresado a un evento anterior.
+        cuántas ya habían ingresado a un evento de una fecha anterior.
+        {season.summary.closed < season.nights.length &&
+          season.summary.attendance.closed.dates > 0 &&
+          ' «Fechas cerradas» suma sólo las que ya no cambian: es la asistencia del rango.'}
       </p>
       {rows.length > NIGHTS_SHOWN && (
         <Button

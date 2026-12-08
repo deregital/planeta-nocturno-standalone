@@ -24,6 +24,7 @@ import { insertEvent, insertUser } from '@tests/load/lib/seed';
 import { at, insertGroup } from '@tests/night-metrics/seed';
 import {
   getSeasonReport,
+  percentOf,
   SEASON_BEST_ATTENDANCE_MIN_TICKETS,
   seasonSummary,
   type SeasonNight,
@@ -42,7 +43,7 @@ const N5 = 14 * DAY; // 4/12: después del rango
 
 const FROM = '2026-10-30';
 const TO = '2026-11-27';
-/** Una hora después de empezar la noche del 20/11: está abierta. */
+/** Una hora después de empezar la fecha del 20/11: está en vivo. */
 const NOW = new Date(at(N3 + HOUR));
 
 // Personas por DNI.
@@ -178,7 +179,7 @@ before(async () => {
     deleted.eventId,
   ]);
 
-  // 20/11: sólo invitaciones; en NOW está abierta.
+  // 20/11: sólo invitaciones; en NOW está en vivo.
   const tres = await event('Tres', N3, 0, true);
   await insertGroup(raw, {
     eventId: tres.eventId,
@@ -235,7 +236,7 @@ const night = (report: SeasonReport, key: string) => {
 };
 
 describe('getSeasonReport: las noches del rango', () => {
-  it('junta los eventos por noche, de 12 a 12, sin borrados ni las de fuera del rango', async () => {
+  it('junta los eventos por fecha, de 06:00 a 06:00, sin borrados ni las de fuera del rango', async () => {
     const report = await season();
     assert.deepEqual(
       report.nights.map((item) => [item.key, item.events.map((e) => e.name)]),
@@ -250,11 +251,21 @@ describe('getSeasonReport: las noches del rango', () => {
     assert.equal(report.to, TO);
   });
 
-  it('cada noche cerrada, abierta o por empezar según la hora', async () => {
+  it('el estado de cada fecha es el de nightStatus', async () => {
     const report = await season();
     assert.deepEqual(
       report.nights.map((item) => item.status),
-      ['closed', 'closed', 'open', 'upcoming'],
+      ['closed', 'closed', 'live', 'upcoming'],
+    );
+    // Dos horas después del fin (8 h) del 20/11: terminó pero todavía cuenta.
+    const later = await getSeasonReport(
+      load.db,
+      { from: FROM, to: TO },
+      { now: new Date(at(N3 + 10 * HOUR)) },
+    );
+    assert.deepEqual(
+      later.nights.map((item) => item.status),
+      ['closed', 'closed', 'after', 'upcoming'],
     );
   });
 
@@ -409,15 +420,24 @@ describe('getSeasonReport: organizadores', () => {
   });
 });
 
-describe('getSeasonReport: promedios y mejores noches', () => {
-  it('promedia sólo las noches cerradas; lo cobrado, las que tuvieron venta', async () => {
+describe('getSeasonReport: asistencia, promedios y mejores fechas', () => {
+  it('la asistencia del rango suma las cerradas y deja aparte la que está en vivo y la que viene', async () => {
+    const { summary } = await season();
+    // 6/11: 3 de 4 y 13/11: 3 de 3 = 6 de 7, 86 % (no 87,5, el promedio
+    // de 75 % y 100 %).
+    assert.deepEqual(summary.attendance, {
+      closed: { dates: 2, valid: 7, entered: 6, percent: 86 },
+      open: { dates: 1, valid: 2, entered: 1 },
+      upcoming: { dates: 1, valid: 1 },
+    });
+  });
+
+  it('promedia por fecha sólo las cerradas; lo cobrado, las que tuvieron venta', async () => {
     const { summary } = await season();
     assert.equal(summary.closed, 2);
     assert.deepEqual(summary.averages, {
       valid: 3.5,
       entered: 3,
-      // 75 % y 100 %: cada noche pesa lo mismo.
-      attendance: 87.5,
       raised: 16_500,
     });
     assert.deepEqual(summary.best, {
@@ -436,8 +456,18 @@ describe('getSeasonReport: promedios y mejores noches', () => {
       ['closed', 'closed', 'closed', 'closed'],
     );
     assert.equal(report.summary.closed, 4);
-    // La del 27/11 no tuvo ingresos: baja el promedio de asistencia.
-    assert.equal(report.summary.averages.attendance, (75 + 100 + 50 + 0) / 4);
+    // La del 27/11 no tuvo ingresos: 7 de 10, la misma cuenta que el pie
+    // de la tabla.
+    assert.deepEqual(report.summary.attendance.closed, {
+      dates: 4,
+      valid: 10,
+      entered: 7,
+      percent: 70,
+    });
+    assert.equal(
+      report.summary.attendance.closed.percent,
+      percentOf(report.totals.tickets.entered, report.totals.tickets.valid),
+    );
   });
 
   it('un rango sin noches vuelve vacío', async () => {
@@ -451,13 +481,20 @@ describe('getSeasonReport: promedios y mejores noches', () => {
     assert.equal(report.hasPaidTickets, false);
     assert.deepEqual(report.summary, {
       closed: 0,
-      averages: { valid: 0, entered: 0, attendance: 0, raised: null },
+      attendance: EMPTY_ATTENDANCE,
+      averages: { valid: 0, entered: 0, raised: null },
       best: { entered: [], attendance: [], raised: [] },
     });
   });
 });
 
-/** Una noche armada a mano, para probar los promedios sin la base. */
+const EMPTY_ATTENDANCE = {
+  closed: { dates: 0, valid: 0, entered: 0, percent: 0 },
+  open: { dates: 0, valid: 0, entered: 0 },
+  upcoming: { dates: 0, valid: 0 },
+};
+
+/** Una fecha armada a mano, para probar los promedios sin la base. */
 function fakeNight(
   key: string,
   valid: number,
@@ -488,7 +525,7 @@ describe('seasonSummary', () => {
       fakeNight('2026-01-17', 100, 80, 500_000), // 80 %
       fakeNight('2026-01-24', 50, 45, 100_000), // 90 %, justo 50
       fakeNight('2026-01-31', 200, 0, 0), // sin ingresos
-      fakeNight('2026-02-07', 900, 890, 900_000, 'open'),
+      fakeNight('2026-02-07', 900, 890, 900_000, 'after'),
     ]);
     assert.equal(summary.closed, 5);
     assert.deepEqual(summary.best.attendance, [
@@ -506,16 +543,33 @@ describe('seasonSummary', () => {
     assert.deepEqual(summary.best.raised, ['2026-01-17', '2026-01-24']);
     assert.equal(summary.averages.raised, 300_000);
     assert.equal(summary.averages.valid, (60 + 49 + 100 + 50 + 200) / 5);
+    // La que no cerró queda fuera de la asistencia, aparte.
+    assert.deepEqual(summary.attendance.closed, {
+      dates: 5,
+      valid: 459,
+      entered: 204,
+      percent: 44,
+    });
+    assert.deepEqual(summary.attendance.open, {
+      dates: 1,
+      valid: 900,
+      entered: 890,
+    });
   });
 
   it('sin noches cerradas: ceros, sin promedio de cobrado ni mejores', () => {
     const summary = seasonSummary([
-      fakeNight('2026-01-03', 10, 5, 1_000, 'open'),
+      fakeNight('2026-01-03', 10, 5, 1_000, 'live'),
       fakeNight('2026-01-10', 10, 0, 1_000, 'upcoming'),
     ]);
     assert.deepEqual(summary, {
       closed: 0,
-      averages: { valid: 0, entered: 0, attendance: 0, raised: null },
+      attendance: {
+        closed: { dates: 0, valid: 0, entered: 0, percent: 0 },
+        open: { dates: 1, valid: 10, entered: 5 },
+        upcoming: { dates: 1, valid: 10 },
+      },
+      averages: { valid: 0, entered: 0, raised: null },
       best: { entered: [], attendance: [], raised: [] },
     });
   });

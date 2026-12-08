@@ -116,8 +116,13 @@ export function SeasonNightsChart({
               <div className='max-w-64 rounded-md border border-stroke/20 bg-white px-3 py-2 text-xs shadow-md'>
                 <p className='font-medium text-gray-900'>
                   {formatDay(night.key, { year: true })}
-                  {night.status !== 'closed' &&
-                    (night.status === 'open' ? ' · abierta' : ' · próxima')}
+                  {night.status === 'upcoming'
+                    ? ' · próxima'
+                    : night.status === 'live'
+                      ? ' · en vivo'
+                      : night.status === 'after'
+                        ? ' · abierta'
+                        : ''}
                 </p>
                 <p className='mb-1 truncate text-gray-600'>
                   {nightName(night)}

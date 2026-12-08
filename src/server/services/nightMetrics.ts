@@ -20,7 +20,25 @@ import {
   user,
 } from '@/drizzle/schema';
 import { tryDateOnlyToLocalDate } from '@/lib/date-only';
-import { NIGHT_TIME_ZONE } from '@/lib/night-stats';
+import {
+  addDays,
+  DEFAULT_EVENT_HOURS,
+  ENTRY_CURVE_STEP_MINUTES,
+  ENTRY_WINDOW_HOURS_AFTER_END,
+  ENTRY_WINDOW_HOURS_BEFORE_START,
+  MAX_EVENT_HOURS,
+  NIGHT_DAY_CUTOFF_HOURS,
+  NIGHT_TIME_ZONE,
+  type NightBaseline,
+  nightKeyOf,
+  nightKeyStart,
+  nightSchedule,
+  type NightStatus,
+  nightStatus,
+  percentOf,
+  type RangeAttendance,
+  rangeAttendance,
+} from '@/lib/night-stats';
 import { notWithdrawn } from '@/server/services/withdrawal';
 
 /**
@@ -34,13 +52,27 @@ import { notWithdrawn } from '@/server/services/withdrawal';
  *   cuentan: se informan aparte como `unpaid`.
  * - **Ingresó**: la entrada está escaneada y su primer escaneo cae dentro del
  *   horario de la noche (de 6 horas antes de que empiece a 6 horas después de
- *   que termine). Un escaneo fuera de ese horario es una prueba: la entrada ya
- *   no está pendiente, pero no suma como ingreso (`scannedOutsideWindow`).
+ *   que termine, con el fin recortado a 24 horas del inicio). Un escaneo
+ *   fuera de ese horario es una prueba: la entrada ya no está pendiente, pero
+ *   no suma como ingreso (`scannedOutsideWindow`).
  *   Así `entered + scannedOutsideWindow + pending = valid`.
  * - **Hora de ingreso**: el primer escaneo de la entrada. Con multiescaneo,
  *   los reingresos no cuentan de nuevo.
  * - **Recaudado**: el total de las compras pagadas, sin las arrepentidas. Es
  *   lo que se cobró en cada compra, no el precio actual del tipo de entrada.
+ * - **Recaudado por tipo** (`byTicketType[].raised`): el total de cada compra
+ *   se reparte entre sus entradas según el precio ACTUAL de cada tipo (o en
+ *   partes iguales, si son gratis), porque el precio al que se compró cada
+ *   entrada no se guarda: si un tipo cambió de precio, el reparto es una
+ *   aproximación. Se redondea a centavos por el mayor resto, así que los
+ *   tipos más `raisedUnallocated` (compras pagadas que ya no tienen entradas)
+ *   dan exactamente `raised`.
+ * - **Fecha** (`nightKey`): el día en Argentina en que empieza, cortando a
+ *   las 06:00 (ver NIGHT_DAY_CUTOFF_HOURS en '@/lib/night-stats'). Los
+ *   eventos con la misma fecha se muestran juntos.
+ * - **Estado** (`status`): `upcoming`, `live`, `after` o `closed` (ver
+ *   nightStatus en '@/lib/night-stats'), con el mismo fin recortado.
+ * - **Porcentajes**: enteros, con percentOf (171 de 600 es 29 %).
  *
  * Si las fechas del evento no sirven para armar el horario, se usa uno de
  * repuesto y se avisa en `entryWindow.fallback`:
@@ -48,11 +80,26 @@ import { notWithdrawn } from '@/server/services/withdrawal';
  *   DEFAULT_EVENT_HOURS desde que empieza;
  * - sin inicio: empieza DEFAULT_EVENT_HOURS antes del fin;
  * - sin ninguna de las dos: no hay horario y cuenta cualquier escaneo.
+ * Un fin a más de MAX_EVENT_HOURS del inicio se recorta y se avisa en
+ * `entryWindow.endCapped`.
  */
-export const ENTRY_WINDOW_HOURS_BEFORE_START = 6;
-export const ENTRY_WINDOW_HOURS_AFTER_END = 6;
-/** Lo que dura una noche cuando falta una de sus fechas o el fin no sirve. */
-export const DEFAULT_EVENT_HOURS = 12;
+export {
+  DEFAULT_EVENT_HOURS,
+  ENTRY_CURVE_STEP_MINUTES,
+  ENTRY_WINDOW_HOURS_AFTER_END,
+  ENTRY_WINDOW_HOURS_BEFORE_START,
+  MAX_EVENT_HOURS,
+  NIGHT_DAY_CUTOFF_HOURS,
+  type NightBaseline,
+  nightKeyOf,
+  nightKeyStart,
+  nightSchedule,
+  type NightStatus,
+  nightStatus,
+  percentOf,
+  type RangeAttendance,
+  rangeAttendance,
+};
 /** Tope de cada consulta, salvo que quien llama pida otro. */
 const DEFAULT_STATEMENT_TIMEOUT_MS = 10_000;
 
@@ -102,6 +149,10 @@ export type NightMetrics = {
   };
   /** Hora de la base cuando se calcularon. */
   asOf: string;
+  /** La fecha del evento (YYYY-MM-DD, ver nightKeyOf); `null` sin fechas. */
+  nightKey: string | null;
+  /** En qué está el evento a `asOf` (ver nightStatus). */
+  status: NightStatus;
   /**
    * El horario en que un escaneo cuenta como ingreso. `null` en un extremo:
    * sin límite (sólo pasa con un evento sin fechas).
@@ -111,6 +162,8 @@ export type NightMetrics = {
     to: string | null;
     /** Por qué no sale de las fechas cargadas; `null` si salió de ellas. */
     fallback: EntryWindowFallback | null;
+    /** Si el fin cargado estaba a más de 24 horas del inicio y se recortó. */
+    endCapped: boolean;
   };
   tickets: {
     valid: number;
@@ -132,12 +185,21 @@ export type NightMetrics = {
     other: number;
   };
   raised: number;
+  /**
+   * Lo cobrado en compras pagadas que ya no tienen entradas: no es de ningún
+   * tipo. `byTicketType[].raised` más esto da `raised`.
+   */
+  raisedUnallocated: number;
   firstEntryAt: string | null;
   lastEntryAt: string | null;
   byTicketType: (NightMetricsCount & {
     id: string;
     name: string;
     category: 'FREE' | 'PAID' | 'TABLE';
+    /** Lo cobrado repartido a este tipo (ver "Recaudado por tipo" arriba). */
+    raised: number;
+    /** Entradas de este tipo en compras pagadas. */
+    paidTickets: number;
   })[];
   /** Por quien vendió o invitó; `id: null` es la venta sin organizador. */
   byOrganizer: (NightMetricsCount & { id: string | null; name: string })[];
@@ -165,9 +227,11 @@ export const isNightTicketGroup = sql`(${ticketKind}) = 'valid'`;
 
 const hours = (value: number) => sql`make_interval(hours => ${value})`;
 
+// La misma cuenta que nightSchedule (en '@/lib/night-stats'), en la base.
 const endIsUsable = sql`(${event.endingDate} is not null and (${event.startingDate} is null or ${event.endingDate} > ${event.startingDate}))`;
 const nightStart = sql`coalesce(${event.startingDate}, ${event.endingDate} - ${hours(DEFAULT_EVENT_HOURS)})`;
-const nightEnd = sql`case when ${endIsUsable} then ${event.endingDate} else ${event.startingDate} + ${hours(DEFAULT_EVENT_HOURS)} end`;
+const nightEnd = sql`case when ${endIsUsable} then least(${event.endingDate}, (${nightStart}) + ${hours(MAX_EVENT_HOURS)}) else ${event.startingDate} + ${hours(DEFAULT_EVENT_HOURS)} end`;
+const endCapped = sql<boolean>`coalesce(${endIsUsable} and ${event.endingDate} > (${nightStart}) + ${hours(MAX_EVENT_HOURS)}, false)`;
 const windowStart = sql<
   string | null
 >`(${nightStart}) - ${hours(ENTRY_WINDOW_HOURS_BEFORE_START)}`;
@@ -274,6 +338,7 @@ function emptyTotals() {
     organizers: emptyCount(),
     unpaid: { mercadoPago: 0, transfer: 0, checkout: 0, other: 0 },
     raised: 0,
+    raisedUnallocated: 0,
   };
 }
 
@@ -339,6 +404,7 @@ async function computeNightMetrics(
       windowStart: windowStart.as('window_start'),
       windowEnd: windowEnd.as('window_end'),
       windowFallback: windowFallback.as('window_fallback'),
+      endCapped: endCapped.as('end_capped'),
       asOf: sql<string>`now()`,
     })
     .from(event)
@@ -407,22 +473,35 @@ async function computeNightMetrics(
           .groupBy(nightTicket.eventId, minute)
           .orderBy(minute);
 
+  const paidGroup = paidGroupCondition(foundIds, scopeFilter);
   const raisedRows = await tx
     .select({
       eventId: ticketGroup.eventId,
       raised: sql<string>`coalesce(sum(${ticketGroup.totalAmount}), 0)`,
     })
     .from(ticketGroup)
-    .where(
-      and(
-        inArray(ticketGroup.eventId, foundIds),
-        eq(ticketGroup.status, 'PAID'),
-        eq(ticketGroup.isOrganizerGroup, false),
-        notWithdrawn,
-        scopeFilter,
-      ),
-    )
+    .where(paidGroup)
     .groupBy(ticketGroup.eventId);
+  // Cada compra pagada con sus entradas por tipo, para repartir lo cobrado.
+  const paidByType = await tx
+    .select({
+      eventId: ticketGroup.eventId,
+      groupId: ticketGroup.id,
+      total: ticketGroup.totalAmount,
+      typeId: emittedTicket.ticketTypeId,
+      tickets: sql<number>`count(*)::int`,
+      price: sql<number | null>`max(${ticketType.price})`,
+    })
+    .from(ticketGroup)
+    .innerJoin(emittedTicket, eq(emittedTicket.ticketGroupId, ticketGroup.id))
+    .innerJoin(ticketType, eq(ticketType.id, emittedTicket.ticketTypeId))
+    .where(paidGroup)
+    .groupBy(
+      ticketGroup.eventId,
+      ticketGroup.id,
+      ticketGroup.totalAmount,
+      emittedTicket.ticketTypeId,
+    );
 
   const withOrganizers = options.byOrganizer !== false;
   const organizerIds = withOrganizers
@@ -447,20 +526,28 @@ async function computeNightMetrics(
 
   const byEvent = new Map<string, NightMetrics>();
   for (const row of events) {
+    const dates = {
+      startingDate: toIso(row.startingDate),
+      endingDate: toIso(row.endingDate),
+    };
+    const asOf = toIso(row.asOf)!;
+    const { start } = nightSchedule(dates);
     byEvent.set(row.id, {
       event: {
         id: row.id,
         slug: row.slug,
         name: row.name,
-        startingDate: toIso(row.startingDate),
-        endingDate: toIso(row.endingDate),
+        ...dates,
         inviteCondition: row.inviteCondition,
       },
-      asOf: toIso(row.asOf)!,
+      asOf,
+      nightKey: start ? nightKeyOf(start) : null,
+      status: nightStatus(dates, asOf),
       entryWindow: {
         from: toIso(row.windowStart),
         to: toIso(row.windowEnd),
         fallback: row.windowFallback,
+        endCapped: row.endCapped,
       },
       ...emptyTotals(),
       firstEntryAt: null,
@@ -540,7 +627,23 @@ async function computeNightMetrics(
     add(forEvent(genderCounts, row.eventId), row.gender, row);
   }
 
+  for (const row of raisedRows) {
+    const metrics = byEvent.get(row.eventId);
+    if (metrics) metrics.raised = Number(row.raised);
+  }
+  const paidByEvent = new Map<string, typeof paidByType>();
+  for (const row of paidByType) {
+    const list = paidByEvent.get(row.eventId) ?? [];
+    list.push(row);
+    paidByEvent.set(row.eventId, list);
+  }
+
   for (const metrics of byEvent.values()) {
+    const split = splitRaised(
+      paidByEvent.get(metrics.event.id) ?? [],
+      metrics.raised,
+    );
+    metrics.raisedUnallocated = split.unallocated;
     metrics.byTicketType = (typesByEvent.get(metrics.event.id) ?? [])
       .sort((a, b) => a.sortOrder - b.sortOrder)
       .map((type) => ({
@@ -548,6 +651,8 @@ async function computeNightMetrics(
         name: type.name,
         category: type.category,
         ...(typeCounts.get(type.id) ?? emptyCount()),
+        raised: split.byType.get(type.id)?.raised ?? 0,
+        paidTickets: split.byType.get(type.id)?.paidTickets ?? 0,
       }))
       // El tipo "Organizador" y los que no tienen entradas no suman nada.
       .filter((type) => type.valid > 0);
@@ -576,12 +681,97 @@ async function computeNightMetrics(
     });
   }
 
-  for (const row of raisedRows) {
-    const metrics = byEvent.get(row.eventId);
-    if (metrics) metrics.raised = Number(row.raised);
+  return ids.flatMap((id) => byEvent.get(id) ?? []);
+}
+
+/** Las compras pagadas que suman a lo cobrado: sin organizadores ni arrepentidas. */
+function paidGroupCondition(eventIds: string[], scopeFilter: SQL | undefined) {
+  return and(
+    inArray(ticketGroup.eventId, eventIds),
+    eq(ticketGroup.status, 'PAID'),
+    eq(ticketGroup.isOrganizerGroup, false),
+    notWithdrawn,
+    scopeFilter,
+  );
+}
+
+/**
+ * Reparte lo cobrado entre los tipos de entrada: el total de cada compra se
+ * divide entre sus entradas según el precio actual de cada tipo (en partes
+ * iguales si son todas gratis). Todo en centavos, redondeado por el mayor
+ * resto, así que los tipos más `unallocated` (lo de compras sin entradas) dan
+ * exactamente `raised`.
+ */
+export function splitRaised(
+  rows: {
+    groupId: string;
+    total: string | number;
+    typeId: string;
+    tickets: number;
+    price: number | null;
+  }[],
+  raised: number,
+) {
+  const byGroup = new Map<string, typeof rows>();
+  for (const row of rows) {
+    const list = byGroup.get(row.groupId) ?? [];
+    list.push(row);
+    byGroup.set(row.groupId, list);
   }
 
-  return ids.flatMap((id) => byEvent.get(id) ?? []);
+  const exactCents = new Map<string, number>();
+  const paidTickets = new Map<string, number>();
+  let allocatedCents = 0;
+  for (const list of byGroup.values()) {
+    const totalCents = Math.round(Number(list[0].total) * 100);
+    allocatedCents += totalCents;
+    const weights = list.map(
+      (row) => row.tickets * Math.max(row.price ?? 0, 0),
+    );
+    const weightSum = weights.reduce((sum, value) => sum + value, 0);
+    const ticketSum = list.reduce((sum, row) => sum + row.tickets, 0);
+    list.forEach((row, index) => {
+      const share =
+        weightSum > 0 ? weights[index] / weightSum : row.tickets / ticketSum;
+      exactCents.set(
+        row.typeId,
+        (exactCents.get(row.typeId) ?? 0) + totalCents * share,
+      );
+      paidTickets.set(
+        row.typeId,
+        (paidTickets.get(row.typeId) ?? 0) + row.tickets,
+      );
+    });
+  }
+
+  // El mayor resto: cada tipo se lleva sus centavos enteros y los que faltan
+  // para llegar al total van, de a uno, a los de mayor parte decimal.
+  const parts = [...exactCents.entries()].map(([typeId, value]) => ({
+    typeId,
+    cents: Math.floor(value),
+    rest: value - Math.floor(value),
+  }));
+  let left = allocatedCents - parts.reduce((sum, part) => sum + part.cents, 0);
+  for (const part of [...parts].sort(
+    (a, b) => b.rest - a.rest || a.typeId.localeCompare(b.typeId),
+  )) {
+    if (left <= 0) break;
+    part.cents += 1;
+    left -= 1;
+  }
+
+  return {
+    byType: new Map(
+      parts.map((part) => [
+        part.typeId,
+        {
+          raised: part.cents / 100,
+          paidTickets: paidTickets.get(part.typeId)!,
+        },
+      ]),
+    ),
+    unallocated: (Math.round(raised * 100) - allocatedCents) / 100,
+  };
 }
 
 function sortedByGender(counts: Map<string, NightMetricsCount> | undefined) {
@@ -635,6 +825,7 @@ export function sumNightMetrics(list: NightMetrics[]): NightMetricsTotals {
       totals.unpaid[key] += metrics.unpaid[key];
     }
     totals.raised += metrics.raised;
+    totals.raisedUnallocated += metrics.raisedUnallocated;
     for (const { gender, valid, entered } of metrics.byGender) {
       const count = genders.get(gender) ?? emptyCount();
       count.valid += valid;
@@ -645,9 +836,12 @@ export function sumNightMetrics(list: NightMetrics[]): NightMetricsTotals {
   return { ...totals, byGender: sortedByGender(genders) };
 }
 
-/** Qué parte de las entradas de la noche ingresó, de 0 a 100. */
+/**
+ * Qué parte de las entradas de la noche ingresó, de 0 a 100, entero y
+ * redondeado como en todas las pantallas (ver percentOf).
+ */
 export function attendanceRate({ valid, entered }: NightMetricsCount) {
-  return valid > 0 ? (entered / valid) * 100 : 0;
+  return percentOf(entered, valid);
 }
 
 function earliest(current: string | null, candidate: string | null) {
@@ -674,14 +868,13 @@ export { NIGHT_TIME_ZONE };
 const zone = sql.raw(`'${NIGHT_TIME_ZONE}'`);
 
 /**
- * La fecha de la noche de un evento: el día en que empieza, contado de 12:00 a
- * 12:00 en Argentina (una fiesta que empieza a las 00:30 es de la noche
- * anterior). Los eventos que empiezan esa noche forman la noche.
+ * La fecha de un evento en la base: lo mismo que nightKeyOf (el día en
+ * Argentina, cortando a las 06:00), para agrupar en SQL.
  */
-const nightKeyOf = (start: SQLWrapper) =>
+const nightKeySql = (start: SQLWrapper) =>
   sql<
     string | null
-  >`to_char(((${start}) at time zone ${zone}) - interval '12 hours', 'YYYY-MM-DD')`;
+  >`to_char(((${start}) at time zone ${zone}) - make_interval(hours => ${sql.raw(String(NIGHT_DAY_CUTOFF_HOURS))}), 'YYYY-MM-DD')`;
 
 /**
  * Datos de una carga masiva: el mismo par (fecha de nacimiento, género) en 20
@@ -689,13 +882,15 @@ const nightKeyOf = (start: SQLWrapper) =>
  * persona. Esas entradas van como "sin dato" en la edad y el género.
  */
 export const BULK_LOAD_MIN_REPEATS = 20;
-/** Minutos de cada tramo de la curva de ingresos. */
-export const ENTRY_CURVE_STEP_MINUTES = 15;
 /** Edades que se toman como dato; fuera de este rango, "sin dato". */
 const MIN_AGE = 5;
 const MAX_AGE = 100;
-/** Noches con menos ingresos no sirven de comparación (son pruebas o muy chicas). */
-const BASELINE_MIN_ENTERED = 20;
+/** Las fechas de comparación: cuántas como mucho… */
+export const BASELINE_MAX_DATES = 6;
+/** …con cuántos ingresos como mínimo (las más chicas son pruebas)… */
+export const BASELINE_MIN_ENTERED = 20;
+/** …y de cuántos días para atrás. */
+export const BASELINE_LOOKBACK_DAYS = 180;
 
 /**
  * Cuánto antes del inicio de su noche se sacó cada entrada (se compró, se
@@ -713,18 +908,12 @@ export const ANTICIPATION_BUCKETS = [
 ] as const;
 export type AnticipationBucket = (typeof ANTICIPATION_BUCKETS)[number];
 
-/**
- * - `before`: todavía no empezó.
- * - `live`: entre el inicio y el fin.
- * - `after`: terminó, pero un escaneo que suba tarde (celulares sin señal)
- *   todavía cuenta: hasta 6 horas después del fin.
- * - `closed`: los números ya no cambian.
- */
-export type NightPhase = 'before' | 'live' | 'after' | 'closed';
-
 export type NightReport = {
   asOf: string;
-  phase: NightPhase;
+  /** La fecha de los eventos (la del primero que empieza; ver nightKeyOf). */
+  nightKey: string | null;
+  /** El estado de los eventos juntos (ver nightStatus). */
+  status: NightStatus;
   /** El inicio más temprano y el fin más tardío de los eventos. */
   startsAt: string | null;
   endsAt: string | null;
@@ -736,11 +925,14 @@ export type NightReport = {
     firstEntryAt: string | null;
     lastEntryAt: string | null;
   };
-  /** Por tipo de entrada; los tipos con el mismo nombre en varios eventos van juntos. */
+  /**
+   * Por tipo de entrada; los tipos con el mismo nombre en varios eventos van
+   * juntos. `raised` es la suma de `byTicketType[].raised` de cada evento:
+   * con `money.withoutTickets`, da exactamente `money.raised`.
+   */
   byTicketType: (NightMetricsCount & {
     name: string;
     category: 'FREE' | 'PAID' | 'TABLE';
-    /** Lo cobrado por ese tipo (ver `money`). */
     raised: number;
     paidTickets: number;
   })[];
@@ -764,9 +956,9 @@ export type NightReport = {
    * pago ni devoluciones, que no se guardan; sí incluye el cargo por servicio.
    * - `byDay`: por el día en que se acreditó el pago (o se creó la compra, si
    *   es anterior a la fecha de pago).
-   * - Por tipo: el total de cada compra se reparte entre sus entradas según
-   *   el precio de lista de cada tipo (o en partes iguales, si son gratis).
-   *   `withoutTickets` es lo de compras pagadas que ya no tienen entradas.
+   * - Por tipo: ver "Recaudado por tipo" arriba (precio actual de cada tipo).
+   *   `withoutTickets` es lo de compras pagadas que ya no tienen entradas
+   *   (la suma de `raisedUnallocated`).
    */
   money: {
     raised: number;
@@ -796,8 +988,8 @@ export type NightReport = {
   };
   /**
    * Personas distintas (por DNI, sin espacios, puntos ni guiones) que
-   * ingresaron, y cuántas de ellas ya habían ingresado a una noche anterior
-   * de la productora (una que empezó al menos 12 horas antes).
+   * ingresaron, y cuántas de ellas ya habían ingresado a un evento de una
+   * fecha anterior de la productora (por nightKey: otra fecha, no la misma).
    */
   repeat: { people: number; returning: number };
 };
@@ -878,7 +1070,7 @@ async function computeNightReport(
       invitedById: all.invitedById,
       gender: all.gender,
       birthDate: all.birthDate,
-      nightDate: nightKeyOf(all.nightStart).as('night_date'),
+      nightDate: nightKeySql(all.nightStart).as('night_date'),
       entered: sql<boolean>`${enteredInWindow(all)}`.as('entered'),
       repeats:
         sql<number>`count(*) over (partition by ${all.eventId}, ${all.birthDate}, ${all.gender})`.as(
@@ -907,14 +1099,8 @@ async function computeNightReport(
     )
     .groupBy(pairs.gender, pairs.birthDate, pairs.nightDate, pairs.repeats);
 
-  // Lo cobrado, por día y repartido por tipo de entrada.
-  const paidGroup = and(
-    inArray(ticketGroup.eventId, found),
-    eq(ticketGroup.status, 'PAID'),
-    eq(ticketGroup.isOrganizerGroup, false),
-    notWithdrawn,
-    scopeFilter,
-  );
+  // Lo cobrado por día (por tipo ya viene en cada evento).
+  const paidGroup = paidGroupCondition(found, scopeFilter);
   const moneyByDay = await tx
     .select({
       day: sql<string>`to_char(coalesce(${ticketGroup.paidAt}, ${ticketGroup.createdAt}) at time zone ${zone}, 'YYYY-MM-DD')`,
@@ -925,23 +1111,6 @@ async function computeNightReport(
     .where(paidGroup)
     .groupBy(sql`1`)
     .orderBy(sql`1`);
-  const paidByType = await tx
-    .select({
-      groupId: ticketGroup.id,
-      total: ticketGroup.totalAmount,
-      typeId: emittedTicket.ticketTypeId,
-      tickets: count,
-      price: sql<number | null>`max(${ticketType.price})`,
-    })
-    .from(ticketGroup)
-    .innerJoin(emittedTicket, eq(emittedTicket.ticketGroupId, ticketGroup.id))
-    .innerJoin(ticketType, eq(ticketType.id, emittedTicket.ticketTypeId))
-    .where(paidGroup)
-    .groupBy(
-      ticketGroup.id,
-      ticketGroup.totalAmount,
-      emittedTicket.ticketTypeId,
-    );
   const [{ paidTypes }] = await tx
     .select({
       paidTypes: sql<number>`(count(*) filter (where ${ticketType.price} > 0))::int`,
@@ -949,7 +1118,8 @@ async function computeNightReport(
     .from(ticketType)
     .where(inArray(ticketType.eventId, found));
 
-  // Repetidores: las personas que ingresaron y ya habían ingresado antes.
+  // Repetidores: las personas que ingresaron y ya habían ingresado a un
+  // evento de una fecha anterior (por la fecha, no por horas).
   const startsAt = earliestOf(nights.map(nightStartOf));
   const people = [
     ...new Set(
@@ -965,9 +1135,7 @@ async function computeNightReport(
   ];
   let returning = 0;
   if (people.length > 0 && startsAt) {
-    const cutoff = new Date(
-      new Date(startsAt).getTime() - DEFAULT_EVENT_HOURS * 3_600_000,
-    ).toISOString();
+    const cutoff = nightKeyStart(nightKeyOf(startsAt)).toISOString();
     const previousEntryAt = sql`coalesce((select min(${emittedTicketScan.scannedAt}) from ${emittedTicketScan} where ${emittedTicketScan.emittedTicketId} = ${emittedTicket.id}), ${emittedTicket.scannedAt})`;
     const rows = await tx
       .selectDistinct({ person: personOf(emittedTicket.dni) })
@@ -979,7 +1147,7 @@ async function computeNightReport(
           inArray(personOf(emittedTicket.dni), people),
           eq(event.isDeleted, false),
           sql`not (${inArray(emittedTicket.eventId, found)})`,
-          sql`(${nightStart}) <= ${cutoff}::timestamptz`,
+          sql`(${nightStart}) < ${cutoff}::timestamptz`,
           isNightTicketGroup,
           eq(emittedTicket.scanned, true),
           sql`(${windowStart} is null or ${previousEntryAt} >= ${windowStart})`,
@@ -994,7 +1162,6 @@ async function computeNightReport(
     timing,
     demographicRows,
     moneyByDay,
-    paidByType,
     hasPaidTypes: paidTypes > 0,
     repeat: { people: people.length, returning },
   });
@@ -1043,13 +1210,6 @@ type ReportRows = {
     entered: number;
   }[];
   moneyByDay: { day: string; raised: string; purchases: number }[];
-  paidByType: {
-    groupId: string;
-    total: string;
-    typeId: string;
-    tickets: number;
-    price: number | null;
-  }[];
   hasPaidTypes: boolean;
   repeat: NightReport['repeat'];
 };
@@ -1068,33 +1228,7 @@ export function buildNightReport(rows: ReportRows): NightReport {
     lastEntryAt: latestOf(nights.map((night) => night.lastEntryAt)),
   };
 
-  // Lo cobrado por tipo: cada compra repartida entre sus entradas.
-  const raisedByType = new Map<string, { raised: number; tickets: number }>();
-  const byGroup = new Map<string, ReportRows['paidByType']>();
-  for (const row of rows.paidByType) {
-    const list = byGroup.get(row.groupId) ?? [];
-    list.push(row);
-    byGroup.set(row.groupId, list);
-  }
-  let allocated = 0;
-  for (const list of byGroup.values()) {
-    const total = Number(list[0].total);
-    const weights = list.map(
-      (row) => row.tickets * Math.max(row.price ?? 0, 0),
-    );
-    const weightSum = weights.reduce((sum, value) => sum + value, 0);
-    const ticketSum = list.reduce((sum, row) => sum + row.tickets, 0);
-    list.forEach((row, index) => {
-      const share =
-        weightSum > 0 ? weights[index] / weightSum : row.tickets / ticketSum;
-      const current = raisedByType.get(row.typeId) ?? { raised: 0, tickets: 0 };
-      current.raised += total * share;
-      current.tickets += row.tickets;
-      raisedByType.set(row.typeId, current);
-      allocated += total * share;
-    });
-  }
-
+  // Por tipo, en centavos para que la suma dé justo lo de cada evento.
   const typeRows = new Map<string, NightReport['byTicketType'][number]>();
   for (const night of nights) {
     for (const type of night.byTicketType) {
@@ -1107,17 +1241,16 @@ export function buildNightReport(rows: ReportRows): NightReport {
         raised: 0,
         paidTickets: 0,
       };
-      const money = raisedByType.get(type.id);
       row.valid += type.valid;
       row.entered += type.entered;
-      row.raised += money?.raised ?? 0;
-      row.paidTickets += money?.tickets ?? 0;
+      row.raised += Math.round(type.raised * 100);
+      row.paidTickets += type.paidTickets;
       typeRows.set(key, row);
     }
   }
   const byTicketType = [...typeRows.values()].map((row) => ({
     ...row,
-    raised: roundMoney(row.raised),
+    raised: row.raised / 100,
   }));
 
   const organizerRows = new Map<
@@ -1176,7 +1309,11 @@ export function buildNightReport(rows: ReportRows): NightReport {
 
   return {
     asOf,
-    phase: nightPhase(asOf, startsAt, endsAt, countsUntil),
+    nightKey: startsAt ? nightKeyOf(startsAt) : null,
+    status: nightStatus(
+      nights.map((night) => night.event),
+      asOf,
+    ),
     startsAt,
     endsAt,
     countsUntil,
@@ -1192,8 +1329,8 @@ export function buildNightReport(rows: ReportRows): NightReport {
     money: {
       raised: totals.raised,
       purchases: rows.moneyByDay.reduce((sum, row) => sum + row.purchases, 0),
-      paidTickets: rows.paidByType.reduce((sum, row) => sum + row.tickets, 0),
-      withoutTickets: Math.max(0, roundMoney(totals.raised - allocated)),
+      paidTickets: byTicketType.reduce((sum, row) => sum + row.paidTickets, 0),
+      withoutTickets: Math.round(totals.raisedUnallocated * 100) / 100,
       byDay: rows.moneyByDay.map((row) => ({
         day: row.day,
         raised: Number(row.raised),
@@ -1207,24 +1344,6 @@ export function buildNightReport(rows: ReportRows): NightReport {
     demographics: demographicsOf(rows.demographicRows),
     repeat: rows.repeat,
   };
-}
-
-function roundMoney(value: number) {
-  return Math.round(value * 100) / 100;
-}
-
-export function nightPhase(
-  asOf: string,
-  startsAt: string | null,
-  endsAt: string | null,
-  countsUntil: string | null,
-): NightPhase {
-  const now = new Date(asOf).getTime();
-  if (!startsAt || !endsAt || !countsUntil) return 'closed';
-  if (now < new Date(startsAt).getTime()) return 'before';
-  if (now <= new Date(endsAt).getTime()) return 'live';
-  if (now <= new Date(countsUntil).getTime()) return 'after';
-  return 'closed';
 }
 
 /**
@@ -1427,7 +1546,7 @@ export function ageBands(
 // ── Las noches de la productora ──────────────────────────────────────────────
 
 export type NightListItem = {
-  /** La fecha de la noche (YYYY-MM-DD, ver `nightKeyOf`). */
+  /** La fecha (YYYY-MM-DD, ver nightKeyOf: el día cortando a las 06:00). */
   key: string;
   startsAt: string;
   events: {
@@ -1452,7 +1571,7 @@ export async function getNightList(db: Db): Promise<NightListItem[]> {
       name: event.name,
       inviteCondition: event.inviteCondition,
       startsAt: start,
-      key: nightKeyOf(nightStart),
+      key: nightKeySql(nightStart),
     })
     .from(event)
     .where(and(eq(event.isDeleted, false), sql`${start} is not null`))
@@ -1487,11 +1606,11 @@ export async function getNightList(db: Db): Promise<NightListItem[]> {
 }
 
 /**
- * La noche que conviene mostrar primero: la de hoy (de 12:00 a 12:00), si
- * no la última que ya pasó y, si no hubo ninguna, la próxima.
+ * La fecha que conviene mostrar primero: la de hoy (cortando a las 06:00),
+ * si no la última que ya pasó y, si no hubo ninguna, la próxima.
  */
 export function defaultNightKey(nights: NightListItem[], now = new Date()) {
-  const today = keyOfStart(now.toISOString());
+  const today = nightKeyOf(now);
   return (
     nights.find((night) => night.key <= today)?.key ??
     nights[nights.length - 1]?.key ??
@@ -1499,50 +1618,34 @@ export function defaultNightKey(nights: NightListItem[], now = new Date()) {
   );
 }
 
-// ── Noches anteriores, para comparar ─────────────────────────────────────────
-
-export type EntryBaseline = {
-  /** Las noches promediadas, de la más nueva a la más vieja. */
-  nights: { key: string; startsAt: string; valid: number; entered: number }[];
-  /**
-   * Por tramo de 15 minutos desde el inicio de la noche: qué parte de sus
-   * entradas ingresó en ese tramo, en promedio (de 0 a 1).
-   */
-  curve: { offsetMinutes: number; share: number }[];
-  /** Asistencia promedio de esas noches, de 0 a 100. */
-  attendance: number;
-  /** Si la noche elegida es sólo de eventos con invitación. */
-  invitationOnly: boolean;
-  /**
-   * Si las noches promediadas son del mismo tipo (sólo invitaciones, o con
-   * venta). Si no hay ninguna anterior de su tipo, se compara con todas.
-   */
-  sameKind: boolean;
-};
+// ── Fechas anteriores, para comparar ────────────────────────────────────────
 
 /**
- * Cómo entró la gente en las últimas noches anteriores a estos eventos (las
- * que empezaron al menos 12 horas antes, ya cerraron y tuvieron 20 ingresos o
- * más), para comparar la curva de la noche. Una noche son todos sus eventos
- * juntos. Se prefieren las del mismo tipo: sólo invitaciones o con venta.
+ * Con qué comparar estos eventos (ver NightBaseline en '@/lib/night-stats'):
+ * las fechas anteriores a la suya (por nightKey: nunca la misma fecha) de los
+ * últimos BASELINE_LOOKBACK_DAYS días, cerradas a `asOf` (todos sus eventos)
+ * y con BASELINE_MIN_ENTERED ingresos o más; hasta BASELINE_MAX_DATES, de la
+ * más nueva a la más vieja. Una fecha son todos sus eventos juntos y es "sólo
+ * invitaciones" si todos lo son. Se prefieren las del mismo tipo que estos
+ * eventos; si no hay ninguna, se usan las del otro (`sameKind: false`).
  */
-export async function getEntryBaseline(
+export async function getBaseline(
   db: Db,
   eventIds: string[],
-  { nights: wanted = 6, statementTimeoutMs } = {} as {
-    nights?: number;
-    statementTimeoutMs?: number;
-  },
-): Promise<EntryBaseline> {
-  const empty: EntryBaseline = {
-    nights: [],
-    curve: [],
-    attendance: 0,
+  asOf: string | Date = new Date(),
+  { statementTimeoutMs }: { statementTimeoutMs?: number } = {},
+): Promise<NightBaseline> {
+  const empty: NightBaseline = {
+    nightKey: null,
     invitationOnly: false,
     sameKind: true,
+    dates: [],
+    attendance: null,
+    curve: [],
   };
   const ids = [...new Set(eventIds)];
   if (ids.length === 0) return empty;
+  const now = new Date(asOf);
 
   return readOnly(db, statementTimeoutMs, async (tx) => {
     const [selected] = await tx
@@ -1551,126 +1654,149 @@ export async function getEntryBaseline(
         invitationOnly: sql<boolean>`coalesce(bool_and(${event.inviteCondition} = 'INVITATION'), false)`,
       })
       .from(event)
-      .where(inArray(event.id, ids));
+      .where(and(inArray(event.id, ids), eq(event.isDeleted, false)));
     if (!selected?.startsAt) return empty;
     const { invitationOnly } = selected;
-    const cutoff = shiftHours(toIso(selected.startsAt)!, -DEFAULT_EVENT_HOURS);
+    const nightKey = nightKeyOf(toIso(selected.startsAt)!);
+    const from = nightKeyStart(addDays(nightKey, -BASELINE_LOOKBACK_DAYS));
+    const until = nightKeyStart(nightKey);
 
-    // Las de unas cuantas noches de más: algunas pueden no llegar a 20 ingresos.
     const candidates = await tx
       .select({
         id: event.id,
-        key: nightKeyOf(nightStart),
+        key: nightKeySql(nightStart),
         invitation: sql<boolean>`${event.inviteCondition} = 'INVITATION'`,
+        closed: sql<boolean>`coalesce((${windowEnd}) < ${now.toISOString()}::timestamptz, false)`,
       })
       .from(event)
       .where(
         and(
           eq(event.isDeleted, false),
           sql`not (${inArray(event.id, ids)})`,
-          sql`(${nightStart}) <= ${cutoff}::timestamptz`,
-          // Sólo noches cerradas: una en curso todavía no tiene su curva entera.
-          sql`(${windowEnd}) < now()`,
+          sql`(${nightStart}) >= ${from.toISOString()}::timestamptz`,
+          sql`(${nightStart}) < ${until.toISOString()}::timestamptz`,
         ),
       )
-      .orderBy(sql`(${nightStart}) desc`)
-      .limit(200);
+      .orderBy(sql`(${nightStart}) desc`);
 
-    // Una noche es "sólo invitaciones" si todos sus eventos lo son.
-    const invitationByKey = new Map<string, boolean>();
+    // Por fecha: sólo invitaciones si todos sus eventos lo son; cerrada si
+    // todos cerraron (una en curso todavía no tiene su curva entera).
+    const byKey = new Map<
+      string,
+      { ids: string[]; invitation: boolean; closed: boolean }
+    >();
     for (const row of candidates) {
       if (!row.key) continue;
-      invitationByKey.set(
-        row.key,
-        (invitationByKey.get(row.key) ?? true) && row.invitation,
-      );
+      const date = byKey.get(row.key) ?? {
+        ids: [],
+        invitation: true,
+        closed: true,
+      };
+      date.ids.push(row.id);
+      date.invitation &&= row.invitation;
+      date.closed &&= row.closed;
+      byKey.set(row.key, date);
     }
-    const allKeys = [...invitationByKey.keys()];
-    const sameKindKeys = allKeys.filter(
-      (key) => invitationByKey.get(key) === invitationOnly,
+    const closedKeys = [...byKey.keys()].filter(
+      (key) => byKey.get(key)!.closed,
+    );
+    const sameKindKeys = closedKeys.filter(
+      (key) => byKey.get(key)!.invitation === invitationOnly,
     );
 
-    const average = async (keys: string[]) => {
-      const chosen = keys.slice(0, wanted * 2);
-      if (chosen.length === 0) return null;
-      const metrics = await computeNightMetrics(
-        tx,
-        candidates
-          .filter((row) => row.key && chosen.includes(row.key))
-          .map((row) => row.id),
-        { kind: 'all' },
-        { byOrganizer: false, entriesPerMinute: true },
-      );
-      const keyById = new Map(candidates.map((row) => [row.id, row.key]));
-      const baseline = baselineFrom(
-        chosen.map((key) =>
-          metrics.filter((night) => keyById.get(night.event.id) === key),
-        ),
-        wanted,
-      );
-      return baseline.nights.length > 0 ? baseline : null;
+    // Recorre las fechas de a tandas hasta juntar las que alcanzan.
+    const choose = async (keys: string[]) => {
+      const chosen: NightMetrics[][] = [];
+      for (
+        let offset = 0;
+        offset < keys.length && chosen.length < BASELINE_MAX_DATES;
+        offset += BASELINE_MAX_DATES * 2
+      ) {
+        const batch = keys.slice(offset, offset + BASELINE_MAX_DATES * 2);
+        const metrics = await computeNightMetrics(
+          tx,
+          batch.flatMap((key) => byKey.get(key)!.ids),
+          { kind: 'all' },
+          { byOrganizer: false, entriesPerMinute: true },
+        );
+        for (const key of batch) {
+          const events = metrics.filter((night) => night.nightKey === key);
+          const totals = sumNightMetrics(events);
+          if (
+            totals.tickets.valid > 0 &&
+            totals.tickets.entered >= BASELINE_MIN_ENTERED &&
+            chosen.length < BASELINE_MAX_DATES
+          ) {
+            chosen.push(events);
+          }
+        }
+      }
+      return chosen;
     };
 
-    const sameKind = await average(sameKindKeys);
-    if (sameKind) return { ...sameKind, invitationOnly, sameKind: true };
-    const others = allKeys.filter((key) => !sameKindKeys.includes(key));
-    const fallback = await average(others);
-    return fallback
-      ? { ...fallback, invitationOnly, sameKind: false }
-      : { ...empty, invitationOnly };
+    let sameKind = true;
+    let chosen = await choose(sameKindKeys);
+    if (chosen.length === 0) {
+      sameKind = false;
+      chosen = await choose(
+        closedKeys.filter((key) => !sameKindKeys.includes(key)),
+      );
+    }
+    return {
+      ...baselineOf(chosen),
+      nightKey,
+      invitationOnly,
+      sameKind: chosen.length > 0 ? sameKind : true,
+    };
   });
 }
 
-/** Promedia las curvas de cada noche (una lista de eventos por noche). */
-export function baselineFrom(
-  nightsByKey: NightMetrics[][],
-  wanted: number,
-): Omit<EntryBaseline, 'invitationOnly' | 'sameKind'> {
-  const nights = nightsByKey
-    .map((events) => {
-      const totals = sumNightMetrics(events);
-      const startsAt = earliestOf(events.map(nightStartOf));
-      const minutes = new Map<string, number>();
-      for (const night of events) {
-        for (const { minute, entries } of night.entriesPerMinute) {
-          minutes.set(minute, (minutes.get(minute) ?? 0) + entries);
-        }
+/**
+ * Arma la comparación con los eventos de cada fecha elegida (sin consultas:
+ * se prueba solo). La curva y la asistencia son promedio por fecha.
+ */
+export function baselineOf(
+  dates: NightMetrics[][],
+): Pick<NightBaseline, 'dates' | 'attendance' | 'curve'> {
+  const rows = dates.flatMap((events) => {
+    const startsAt = earliestOf(events.map(nightStartOf));
+    if (!startsAt) return [];
+    const totals = sumNightMetrics(events);
+    const minutes = new Map<string, number>();
+    for (const night of events) {
+      for (const { minute, entries } of night.entriesPerMinute) {
+        minutes.set(minute, (minutes.get(minute) ?? 0) + entries);
       }
-      const curve = entryCurve(
-        [...minutes.entries()]
-          .map(([minute, entries]) => ({ minute, entries }))
-          .sort((a, b) => a.minute.localeCompare(b.minute)),
-        startsAt,
-      );
-      const key = events[0] ? keyOfStart(startsAt ?? events[0].asOf) : '';
-      return {
-        key,
+    }
+    const { perStep } = entryCurve(
+      [...minutes.entries()]
+        .map(([minute, entries]) => ({ minute, entries }))
+        .sort((a, b) => a.minute.localeCompare(b.minute)),
+      startsAt,
+    );
+    return [
+      {
+        key: nightKeyOf(startsAt),
         startsAt,
         valid: totals.tickets.valid,
         entered: totals.tickets.entered,
-        perStep: curve.perStep,
-      };
-    })
-    .filter(
-      (night) =>
-        night.startsAt &&
-        night.valid > 0 &&
-        night.entered >= BASELINE_MIN_ENTERED,
-    )
-    .slice(0, wanted);
-  if (nights.length === 0) return { nights: [], curve: [], attendance: 0 };
+        perStep,
+      },
+    ];
+  });
+  if (rows.length === 0) return { dates: [], attendance: null, curve: [] };
 
   const shares = new Map<number, number>();
-  for (const night of nights) {
-    for (const step of night.perStep) {
+  for (const row of rows) {
+    for (const step of row.perStep) {
       shares.set(
         step.offsetMinutes,
-        (shares.get(step.offsetMinutes) ?? 0) + step.entries / night.valid,
+        (shares.get(step.offsetMinutes) ?? 0) + step.entries / row.valid,
       );
     }
   }
   const offsets = [...shares.keys()].sort((a, b) => a - b);
-  const curve: EntryBaseline['curve'] = [];
+  const curve: NightBaseline['curve'] = [];
   for (
     let offset = offsets[0];
     offset <= offsets[offsets.length - 1];
@@ -1678,46 +1804,51 @@ export function baselineFrom(
   ) {
     curve.push({
       offsetMinutes: offset,
-      share: (shares.get(offset) ?? 0) / nights.length,
+      share: (shares.get(offset) ?? 0) / rows.length,
     });
   }
 
+  const rates = rows
+    .map((row) => (row.entered / row.valid) * 100)
+    .sort((a, b) => a - b);
   return {
-    nights: nights.map(({ key, startsAt, valid, entered }) => ({
+    dates: rows.map(({ key, startsAt, valid, entered }) => ({
       key,
-      startsAt: startsAt!,
+      startsAt,
       valid,
       entered,
     })),
+    attendance: {
+      mean: rates.reduce((sum, rate) => sum + rate, 0) / rates.length,
+      median: quantile(rates, 0.5),
+      p25: quantile(rates, 0.25),
+      p75: quantile(rates, 0.75),
+    },
     curve,
-    attendance:
-      nights.reduce((sum, night) => sum + attendanceRate(night), 0) /
-      nights.length,
   };
 }
 
-/** La fecha de la noche (como `nightKeyOf`) de un inicio. */
-export function keyOfStart(startsAt: string) {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: NIGHT_TIME_ZONE,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date(new Date(startsAt).getTime() - 12 * 3_600_000));
+/** El cuantil `q` de valores ordenados, interpolando entre los vecinos. */
+function quantile(sorted: number[], q: number) {
+  const position = (sorted.length - 1) * q;
+  const below = Math.floor(position);
+  const above = Math.ceil(position);
+  return sorted[below] + (sorted[above] - sorted[below]) * (position - below);
 }
 
 // ── Temporada: varias noches de un rango de fechas ──────────────────────────
 
-/** Las noches de un rango con lo que hace falta para la tabla y el gráfico. */
+/** Las fechas de un rango con lo que hace falta para la tabla y el gráfico. */
 export type SeasonNight = {
-  /** La fecha de la noche (YYYY-MM-DD, ver `nightKeyOf`). */
+  /** La fecha (YYYY-MM-DD, ver nightKeyOf: el día cortando a las 06:00). */
   key: string;
   startsAt: string | null;
   /**
-   * `upcoming`: todavía no empezó; `open`: empezó y todavía puede sumar
-   * ingresos; `closed`: números finales. Los promedios usan sólo las cerradas.
+   * El estado de sus eventos juntos (ver nightStatus): `live` y `after`
+   * todavía pueden sumar ingresos; la asistencia del rango y los promedios
+   * por fecha usan sólo las `closed`.
    */
-  status: 'upcoming' | 'open' | 'closed';
+  status: NightStatus;
   events: { id: string; name: string }[];
   /** Todos sus eventos son con invitación. */
   invitationOnly: boolean;
@@ -1729,8 +1860,8 @@ export type SeasonNight = {
   /** Entradas válidas según cuánto antes se sacaron. */
   anticipation: Record<AnticipationBucket, number>;
   /**
-   * Personas (por DNI) que ingresaron, y cuántas ya habían ingresado a una
-   * noche anterior de la productora (de cualquier fecha).
+   * Personas (por DNI) que ingresaron, y cuántas ya habían ingresado a un
+   * evento de una fecha anterior de la productora (como en el resumen).
    */
   people: { entered: number; returning: number };
 };
@@ -1762,23 +1893,23 @@ export type SeasonReport = {
     cameBefore: number;
   };
   hasPaidTickets: boolean;
-  /** Promedios y mejores noches: sólo con las noches cerradas. */
+  /** Asistencia, promedios por fecha y mejores fechas: sólo las cerradas. */
   summary: SeasonSummary;
 };
 
 export type SeasonSummary = {
-  /** Cuántas noches del rango ya cerraron. */
+  /** Cuántas fechas del rango ya cerraron. */
   closed: number;
-  /** Por noche cerrada (0 si ninguna cerró). */
+  /**
+   * La asistencia del rango (ver rangeAttendance): Σ ingresaron / Σ entradas
+   * de las fechas cerradas; las abiertas y las que vienen, aparte.
+   */
+  attendance: RangeAttendance;
+  /** Promedio por fecha cerrada (0 si ninguna cerró). */
   averages: {
     valid: number;
     entered: number;
-    /**
-     * El promedio de la asistencia de cada noche, de 0 a 100: igual que la
-     * comparación del resumen de la noche (cada noche pesa lo mismo).
-     */
-    attendance: number;
-    /** Por noche cerrada con venta (`tickets.sold > 0`); null si no hubo. */
+    /** Promedio por fecha cerrada con venta (`tickets.sold > 0`); null si no hubo. */
     raised: number | null;
   };
   /**
@@ -1800,23 +1931,15 @@ export const SEASON_MAX_DAYS = 400;
 /** Una noche más chica no entra en "mejor asistencia": un 100 % de 5 no dice nada. */
 export const SEASON_BEST_ATTENDANCE_MIN_TICKETS = 50;
 
-/**
- * El mediodía en Argentina de un día (YYYY-MM-DD): donde empieza su noche.
- * Argentina no cambia la hora desde 2009 (UTC−3 todo el año).
- */
-function nightBoundary(day: string) {
-  return new Date(`${day}T12:00:00-03:00`);
-}
-
-function nextDay(day: string) {
-  const date = new Date(`${day}T12:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + 1);
-  return date.toISOString().slice(0, 10);
+function roundMoney(value: number) {
+  return Math.round(value * 100) / 100;
 }
 
 /**
- * Las noches de `from` a `to` (fechas de noche, incluidas), cada una con sus
- * eventos sumados. Cuenta igual que el resumen de la noche.
+ * Las fechas de `from` a `to` (YYYY-MM-DD, incluidas: los eventos que
+ * empiezan desde las 06:00 de `from` hasta antes de las 06:00 del día
+ * siguiente a `to`), cada una con sus eventos sumados. Cuenta igual que el
+ * resumen del evento.
  */
 export async function getSeasonReport(
   db: Db,
@@ -1824,8 +1947,8 @@ export async function getSeasonReport(
   options: SeasonReportOptions = {},
 ): Promise<SeasonReport> {
   const events = await getNightsBetween(db, {
-    from: nightBoundary(from),
-    to: new Date(nightBoundary(nextDay(to)).getTime() - 1),
+    from: nightKeyStart(from),
+    to: new Date(nightKeyStart(addDays(to, 1)).getTime() - 1),
   });
   const ids = events.map((row) => row.id);
   const empty: SeasonReport = {
@@ -1877,7 +2000,7 @@ export async function getSeasonReport(
 
     // Quién vino a qué noche: todas las noches de la productora hasta el fin
     // del rango, para saber también quién ya había venido antes.
-    const until = nightBoundary(nextDay(to)).toISOString();
+    const until = nightKeyStart(addDays(to, 1)).toISOString();
     const history = await tx
       .select({ id: event.id })
       .from(event)
@@ -1899,7 +2022,7 @@ export async function getSeasonReport(
       tx
         .selectDistinct({
           person: person.as('person'),
-          night: nightKeyOf(visited.nightStart).as('night'),
+          night: nightKeySql(visited.nightStart).as('night'),
         })
         .from(visited)
         .where(
@@ -1983,12 +2106,10 @@ type SeasonRows = {
 
 /** Arma la temporada con lo que devolvió la base (aparte, para probarlo solo). */
 export function buildSeasonReport(rows: SeasonRows): SeasonReport {
-  const now = new Date(rows.asOf).getTime();
   const byKey = new Map<string, NightMetrics[]>();
   for (const metrics of rows.metrics) {
-    const startsAt = nightStartOf(metrics);
-    if (!startsAt) continue;
-    const key = keyOfStart(startsAt);
+    const key = metrics.nightKey;
+    if (!key) continue;
     byKey.set(key, [...(byKey.get(key) ?? []), metrics]);
   }
   const keyByEvent = new Map<string, string>();
@@ -2022,20 +2143,13 @@ export function buildSeasonReport(rows: SeasonRows): SeasonReport {
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([key, list]) => {
       const totals = sumNightMetrics(list);
-      const startsAt = earliestOf(list.map(nightStartOf));
-      const countsUntil = latestOf(
-        list.map((metrics) => metrics.entryWindow.to),
-      );
-      const status: SeasonNight['status'] =
-        startsAt && now < new Date(startsAt).getTime()
-          ? 'upcoming'
-          : countsUntil && now <= new Date(countsUntil).getTime()
-            ? 'open'
-            : 'closed';
       return {
         key,
-        startsAt,
-        status,
+        startsAt: earliestOf(list.map(nightStartOf)),
+        status: nightStatus(
+          list.map((metrics) => metrics.event),
+          rows.asOf,
+        ),
         events: [...list]
           .sort(
             (a, b) =>
@@ -2121,7 +2235,7 @@ export function buildSeasonReport(rows: SeasonRows): SeasonReport {
   };
 }
 
-/** Promedios y mejores noches de una temporada (ver `SeasonSummary`). */
+/** Asistencia, promedios por fecha y mejores fechas de un rango (ver `SeasonSummary`). */
 export function seasonSummary(nights: SeasonNight[]): SeasonSummary {
   const closed = nights.filter((night) => night.status === 'closed');
   const average = (values: number[]) =>
@@ -2136,10 +2250,12 @@ export function seasonSummary(nights: SeasonNight[]): SeasonSummary {
   const attendance = (night: SeasonNight) => attendanceRate(night.tickets);
   return {
     closed: closed.length,
+    attendance: rangeAttendance(
+      nights.map((night) => ({ status: night.status, ...night.tickets })),
+    ),
     averages: {
       valid: average(closed.map((night) => night.tickets.valid)),
       entered: average(closed.map((night) => night.tickets.entered)),
-      attendance: average(closed.map(attendance)),
       raised: withSales.length
         ? roundMoney(average(withSales.map((night) => night.raised)))
         : null,
