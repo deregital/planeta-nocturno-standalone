@@ -24,6 +24,7 @@ import {
 import { insertEvent, insertUser } from '@tests/load/lib/seed';
 import { insertGroup, START } from '@tests/night-metrics/seed';
 import { QuantityTicketsEmitted } from '@/components/event/individual/QuantityTicketsEmitted';
+import { countGuests } from '@/lib/my-guests';
 import { formatShare, percentOf } from '@/lib/night-stats';
 import { isNightTicket } from '@/lib/night-ticket-group';
 import {
@@ -35,6 +36,7 @@ import {
   getEventTicketSummary,
   organizerScopeIds,
 } from '@/server/services/eventTicketSummary';
+import { getMyGuests } from '@/server/services/myGuests';
 import {
   getNightMetrics,
   type NightMetricsScope,
@@ -58,12 +60,17 @@ let fiesta: { eventId: string; slug: string };
 const boundary = new Map<string, string>();
 
 /** Lo que muestra la página: el texto de QuantityTicketsEmitted. */
-function screenText(summary: EventTicketSummary, maxAvailable?: number) {
+function screenText(
+  summary: EventTicketSummary,
+  maxAvailable?: number,
+  { showOrganizers = true, showScanned = true } = {},
+) {
   return renderToStaticMarkup(
     createElement(QuantityTicketsEmitted, {
       summary,
       maxAvailable,
-      showOrganizers: true,
+      showOrganizers,
+      showScanned,
     }),
   )
     .replace(/<[^>]+>/g, ' ')
@@ -301,6 +308,53 @@ describe('página del evento (QuantityTicketsEmitted)', () => {
       scannedOutsideWindow: 1,
       organizers: { valid: 0, entered: 0 },
     });
+  });
+});
+
+describe('página del organizador: la línea de arriba y "Mis invitados"', () => {
+  it('dan los mismos números para el mismo organizador y para quien lidera', async () => {
+    const cases = [
+      { viewer: martinId, isTeamLead: false, valid: 3 },
+      { viewer: jefaId, isTeamLead: true, valid: 5 },
+    ];
+    for (const { viewer, isTeamLead, valid } of cases) {
+      // Lo mismo que arma la página.
+      const summary = await getEventTicketSummary(load.db, fiesta.eventId, {
+        kind: 'invitedBy',
+        userIds: await organizerScopeIds(load.db, viewer, isTeamLead),
+      });
+      const guests = await getMyGuests(load.db, {
+        eventId: fiesta.eventId,
+        viewerId: viewer,
+        isTeam: isTeamLead,
+      });
+      assert.ok(summary && guests);
+      const count = countGuests(guests.guests);
+
+      assert.deepEqual(
+        {
+          valid: count.valid,
+          entered: count.entered,
+          outsideWindow: count.outsideWindow,
+          pending: count.pending,
+        },
+        {
+          valid: summary.valid,
+          entered: summary.entered,
+          outsideWindow: summary.scannedOutsideWindow,
+          pending:
+            summary.valid - summary.entered - summary.scannedOutsideWindow,
+        },
+      );
+      assert.equal(summary.valid, valid);
+
+      // El organizador ve sólo "Tickets emitidos": los ingresos están en
+      // "Mis invitados", con la misma cuenta.
+      assert.equal(
+        screenText(summary, 10, { showOrganizers: false, showScanned: false }),
+        `Tickets emitidos: ${valid} de 10 (${formatShare(valid, 10)})`,
+      );
+    }
   });
 });
 

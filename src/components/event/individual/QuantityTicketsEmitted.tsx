@@ -13,10 +13,17 @@ export function QuantityTicketsEmitted({
   summary,
   maxAvailable,
   showOrganizers = false,
+  showScanned = true,
 }: {
   summary: EventTicketSummary;
   maxAvailable?: number;
   showOrganizers?: boolean;
+  /**
+   * Con `false` no muestra "Ingresaron" ni las escaneadas fuera de horario:
+   * la página del organizador cuenta los ingresos en "Mis invitados", con la
+   * misma cuenta.
+   */
+  showScanned?: boolean;
 }) {
   const { valid, entered, scannedOutsideWindow, organizers } = summary;
 
@@ -32,19 +39,23 @@ export function QuantityTicketsEmitted({
               : null}
           </p>
         </div>
-        <div className='hidden items-center justify-center sm:flex'>
-          <Separator
-            orientation='vertical'
-            className='border-accent-ultra-light border'
-          />
-        </div>
-        <div className='flex flex-row items-center gap-x-2'>
-          <ScanQrCode className='shrink-0' />
-          <p>
-            Ingresaron: {formatCount(entered)} de {formatCount(valid)} (
-            {formatShare(entered, valid)})
-          </p>
-        </div>
+        {showScanned && (
+          <>
+            <div className='hidden items-center justify-center sm:flex'>
+              <Separator
+                orientation='vertical'
+                className='border-accent-ultra-light border'
+              />
+            </div>
+            <div className='flex flex-row items-center gap-x-2'>
+              <ScanQrCode className='shrink-0' />
+              <p>
+                Ingresaron: {formatCount(entered)} de {formatCount(valid)} (
+                {formatShare(entered, valid)})
+              </p>
+            </div>
+          </>
+        )}
         {showOrganizers && (
           <>
             <div className='hidden items-center justify-center sm:flex'>
@@ -64,7 +75,7 @@ export function QuantityTicketsEmitted({
           </>
         )}
       </div>
-      {scannedOutsideWindow > 0 && (
+      {showScanned && scannedOutsideWindow > 0 && (
         <p className='text-center text-sm text-accent/70'>
           {scannedOutsideWindow === 1
             ? '1 escaneada fuera del horario del evento: no cuenta como ingreso.'

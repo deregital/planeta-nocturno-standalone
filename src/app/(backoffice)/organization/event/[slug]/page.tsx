@@ -15,6 +15,7 @@ import { TicketTableWithTabs } from '@/components/event/individual/TicketTableWi
 import { ChiefOrganizerEventView } from '@/components/organization/event/ChiefOrganizerEventView';
 import { CopyUrl } from '@/components/organization/event/CopyUrl';
 import { InvitationTicketTableWrapper } from '@/components/organization/event/InvitationTicketTableWrapper';
+import { MyGuests } from '@/components/organization/event/MyGuests';
 import { getChiefDistributableTicketPool } from '@/lib/chief-organizer-event';
 import { isNightTicket } from '@/lib/night-ticket-group';
 import { hasPermission, type TenantPermission } from '@/lib/rbac/permissions';
@@ -146,6 +147,7 @@ export default async function EventPage({
           <QuantityTicketsEmitted
             summary={ticketSummary}
             maxAvailable={maxAvailable}
+            showScanned={false}
           />
         )}
       </div>
@@ -178,6 +180,7 @@ export default async function EventPage({
             <OrganizerDistribution event={event} />
           </div>
         )}
+      <MyGuests eventId={event.id} isTeamLead={isTeamLead} />
       <h2 className='text-3xl font-bold px-4 text-accent my-4'>
         Lista de ventas
       </h2>
