@@ -37,6 +37,7 @@ let endBeforeStart: string;
 let noStart: string;
 let noEnd: string;
 let noDates: string;
+let capped: string;
 let anaId: string;
 let betoId: string;
 let types: Record<'general' | 'invitation' | 'organizer' | 'multi', string>;
@@ -224,6 +225,15 @@ before(async () => {
     endingDate: null,
   });
 
+  // Un fin a tres días: se recorta a 24 h del inicio, y el horario cierra a
+  // las 30 h (24 + 6).
+  capped = await windowNight(
+    raw,
+    'Fin a tres días',
+    [23 * 60, 30 * 60, 30 * 60 + 1, 2 * 24 * 60],
+    { endingDate: at(3 * 24 * 60) },
+  );
+
   const deleted = await insertEvent(raw, {
     name: 'Noche borrada',
     startingDate: START,
@@ -309,6 +319,7 @@ describe('getNightMetrics', () => {
       from: at(-6 * 60),
       to: at(14 * 60),
       fallback: null,
+      endCapped: false,
     });
   });
 
@@ -428,6 +439,7 @@ describe('horario de ingreso', () => {
       from: at(-360),
       to: at(840),
       fallback: null,
+      endCapped: false,
     });
     assert.equal(metrics.tickets.entered, 3);
     assert.equal(metrics.tickets.scannedOutsideWindow, 2);
@@ -446,6 +458,7 @@ describe('horario de ingreso', () => {
       from: at(-360),
       to: at(18 * 60),
       fallback: 'endBeforeStart',
+      endCapped: false,
     });
     assert.equal(metrics.tickets.entered, 2);
     assert.equal(metrics.tickets.scannedOutsideWindow, 1);
@@ -458,6 +471,7 @@ describe('horario de ingreso', () => {
       from: at(-10 * 60),
       to: at(14 * 60),
       fallback: 'noStart',
+      endCapped: false,
     });
     assert.equal(metrics.tickets.entered, 1);
     assert.equal(metrics.tickets.scannedOutsideWindow, 1);
@@ -470,9 +484,24 @@ describe('horario de ingreso', () => {
       from: at(-360),
       to: at(18 * 60),
       fallback: 'noEnd',
+      endCapped: false,
     });
     assert.equal(metrics.tickets.entered, 1);
     assert.equal(metrics.tickets.scannedOutsideWindow, 1);
+  });
+
+  it('un fin a más de 24 h del inicio se recorta: el horario cierra a las 30 h', async () => {
+    const [metrics] = await getNightMetrics(load.db, [capped]);
+
+    assert.deepEqual(metrics.entryWindow, {
+      from: at(-360),
+      to: at(30 * 60),
+      fallback: null,
+      endCapped: true,
+    });
+    assert.equal(metrics.tickets.entered, 2);
+    assert.equal(metrics.tickets.scannedOutsideWindow, 2);
+    assert.equal(metrics.lastEntryAt, at(30 * 60));
   });
 
   it('sin fechas no hay horario: cuenta cualquier escaneo', async () => {
@@ -482,9 +511,59 @@ describe('horario de ingreso', () => {
       from: null,
       to: null,
       fallback: 'noDates',
+      endCapped: false,
     });
     assert.equal(metrics.tickets.entered, 2);
     assert.equal(metrics.tickets.scannedOutsideWindow, 0);
+  });
+});
+
+describe('fecha, estado y lo cobrado por tipo', () => {
+  it('cada evento trae su fecha (cortando a las 06:00) y su estado', async () => {
+    const [a, noDatesMetrics] = await getNightMetrics(load.db, [
+      eventA,
+      noDates,
+    ]);
+    assert.equal(a.nightKey, '2026-11-20');
+    // Las pruebas corren después de la fecha: cerrada.
+    assert.equal(a.status, 'closed');
+    assert.equal(noDatesMetrics.nightKey, null);
+    assert.equal(noDatesMetrics.status, 'closed');
+  });
+
+  it('reparte lo cobrado por tipo y los tipos suman justo el total', async () => {
+    const [metrics] = await getNightMetrics(load.db, [eventA]);
+    assert.deepEqual(
+      metrics.byTicketType.map(({ name, raised, paidTickets }) => [
+        name,
+        raised,
+        paidTickets,
+      ]),
+      [
+        ['General', 30_000, 3],
+        ['Invitación', 0, 0],
+        ['Multipase', 10_000, 1],
+      ],
+    );
+    assert.equal(metrics.raisedUnallocated, 0);
+    const cents = (value: number) => Math.round(value * 100);
+    assert.equal(
+      metrics.byTicketType.reduce((sum, type) => sum + cents(type.raised), 0) +
+        cents(metrics.raisedUnallocated),
+      cents(metrics.raised),
+    );
+  });
+
+  it('por organizador, lo cobrado por tipo es sólo lo suyo', async () => {
+    const [metrics] = await getNightMetrics(load.db, [eventA], {
+      kind: 'invitedBy',
+      userIds: [anaId],
+    });
+    assert.equal(metrics.raised, 30_000);
+    assert.deepEqual(
+      metrics.byTicketType.map(({ name, raised }) => [name, raised]),
+      [['General', 30_000]],
+    );
   });
 });
 
@@ -548,7 +627,8 @@ describe('getCalendarStatsByEventId', () => {
       ticketsSold: 5,
       ticketsIssued: 7,
       ticketsScanned: 5,
-      attendanceRate: (5 / 7) * 100,
+      // Entero, como en todas las pantallas (percentOf): 5 de 7 es 71 %.
+      attendanceRate: 71,
       totalRaised: 40_000,
     });
   });

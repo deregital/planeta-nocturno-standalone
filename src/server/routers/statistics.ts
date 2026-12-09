@@ -2,10 +2,20 @@ import { format } from 'date-fns';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import z from 'zod';
 
-import { emittedTicket, event, location, ticketGroup } from '@/drizzle/schema';
+import {
+  emittedTicket,
+  event,
+  location,
+  ticketGroup,
+  user,
+} from '@/drizzle/schema';
 import {
   attendanceRate,
+  defaultNightKey,
+  getBaseline,
+  getNightList,
   getNightMetrics,
+  getNightReport,
   getNightsBetween,
   isNightTicketGroup,
   type NightMetrics,
@@ -19,6 +29,8 @@ const statisticsProcedure = permissionProcedure('statistics:read');
 const SALES_TIME_ZONE = 'America/Argentina/Buenos_Aires';
 
 const rangeInput = z.object({ from: z.date(), to: z.date() });
+/** Los eventos de una noche (o uno solo); 50 alcanza para la noche más grande. */
+const nightInput = z.object({ eventIds: z.array(z.uuid()).min(1).max(50) });
 
 /** Los totales de la tabla comparativa, para una noche o varias sumadas. */
 function comparativeTotals(metrics: NightMetrics[]) {
@@ -108,6 +120,67 @@ export const statisticsRouter = router({
         ),
       }));
     }),
+  /** Las noches de la productora para elegir, y cuál mostrar primero. */
+  getNights: statisticsProcedure.query(async ({ ctx }) => {
+    const nights = await getNightList(ctx.db);
+    return { nights, defaultKey: defaultNightKey(nights) };
+  }),
+  /**
+   * El resumen de una noche. El ranking de organizadores pide "Ver
+   * estadísticas de organizadores"; sin "Ver todos los organizadores" trae
+   * sólo a quien mira y a su equipo.
+   */
+  getNightReport: statisticsProcedure
+    .input(nightInput)
+    .query(async ({ ctx, input }) => {
+      const withOrganizers = ctx.can('organizers:statistics');
+      const report = await getNightReport(
+        ctx.db,
+        input.eventIds,
+        { kind: 'all' },
+        { byOrganizer: withOrganizers },
+      );
+      if (!report) return null;
+
+      let byOrganizer = withOrganizers ? report.byOrganizer : [];
+      if (withOrganizers && !ctx.can('organizers:read_all')) {
+        const team = await ctx.db
+          .select({ id: user.id })
+          .from(user)
+          .where(eq(user.chiefOrganizerId, ctx.session.user.id));
+        const visible = new Set([
+          ctx.session.user.id,
+          ...team.map((member) => member.id),
+        ]);
+        byOrganizer = byOrganizer.filter(
+          (row) => row.id !== null && visible.has(row.id),
+        );
+      }
+
+      // Cada evento, sin sus listas: lo que hace falta para la tabla por evento.
+      const events = report.events.map((night) => ({
+        id: night.event.id,
+        slug: night.event.slug,
+        name: night.event.name,
+        inviteCondition: night.event.inviteCondition,
+        startingDate: night.event.startingDate,
+        nightKey: night.nightKey,
+        status: night.status,
+        entryWindow: night.entryWindow,
+        tickets: night.tickets,
+        organizers: night.organizers,
+        raised: night.raised,
+        raisedUnallocated: night.raisedUnallocated,
+      }));
+      return { ...report, events, byOrganizer };
+    }),
+  /**
+   * Con qué fechas anteriores se comparan estos eventos (ver getBaseline):
+   * la curva de ingresos, la asistencia y el ritmo.
+   */
+  getBaseline: statisticsProcedure
+    .input(nightInput)
+    .query(({ ctx, input }) => getBaseline(ctx.db, input.eventIds)),
   getEmittedTicketsPerHour: statisticsProcedure
     .input(rangeInput.extend({ eventId: z.uuid().optional() }))
     .query(async ({ ctx, input }) => {
