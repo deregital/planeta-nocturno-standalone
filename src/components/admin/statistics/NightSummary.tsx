@@ -123,17 +123,7 @@ export function NightSummary() {
   );
 
   return (
-    <div className='mx-auto flex w-full max-w-6xl flex-col gap-4 p-4'>
-      <header className='flex flex-col gap-1'>
-        <h1 className='text-3xl font-bold text-accent sm:text-4xl'>
-          Estadísticas
-        </h1>
-        <p className='text-sm text-gray-600'>
-          Resumen del evento: entradas, ingresos y plata, con las mismas cuentas
-          que el resto de la plataforma.
-        </p>
-      </header>
-
+    <>
       {nightsQuery.isLoading ? (
         <Skeleton className='h-9 w-full max-w-md' />
       ) : nights.length === 0 ? (
@@ -223,7 +213,7 @@ export function NightSummary() {
         ) : (
           <EmptyState>Esa fecha no tiene eventos para mostrar.</EmptyState>
         ))}
-    </div>
+    </>
   );
 }
 

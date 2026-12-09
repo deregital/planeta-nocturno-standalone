@@ -36,6 +36,9 @@ import {
   type NightStatus,
   nightStatus,
   percentOf,
+  type RangeAttendance,
+  rangeAttendance,
+  rangeFooter,
 } from '@/lib/night-stats';
 import { notWithdrawn } from '@/server/services/withdrawal';
 
@@ -95,6 +98,9 @@ export {
   type NightStatus,
   nightStatus,
   percentOf,
+  type RangeAttendance,
+  rangeAttendance,
+  rangeFooter,
 };
 /** Tope de cada consulta, salvo que quien llama pida otro. */
 const DEFAULT_STATEMENT_TIMEOUT_MS = 10_000;
@@ -1830,4 +1836,441 @@ function quantile(sorted: number[], q: number) {
   const below = Math.floor(position);
   const above = Math.ceil(position);
   return sorted[below] + (sorted[above] - sorted[below]) * (position - below);
+}
+
+// ── Temporada: varias noches de un rango de fechas ──────────────────────────
+
+/** Las fechas de un rango con lo que hace falta para la tabla y el gráfico. */
+export type SeasonNight = {
+  /** La fecha (YYYY-MM-DD, ver nightKeyOf: el día cortando a las 06:00). */
+  key: string;
+  startsAt: string | null;
+  /**
+   * El estado de sus eventos juntos (ver nightStatus): `live` y `after`
+   * todavía pueden sumar ingresos; la asistencia del rango y los promedios
+   * por fecha usan sólo las `closed`.
+   */
+  status: NightStatus;
+  events: { id: string; name: string }[];
+  /** Todos sus eventos son con invitación. */
+  invitationOnly: boolean;
+  tickets: { valid: number; sold: number; entered: number };
+  organizers: NightMetricsCount;
+  /** Entradas de reservas sin pagar (no suman en los totales). */
+  unpaid: number;
+  raised: number;
+  /** Entradas válidas según cuánto antes se sacaron. */
+  anticipation: Record<AnticipationBucket, number>;
+  /**
+   * Personas (por DNI) que ingresaron, y cuántas ya habían ingresado a un
+   * evento de una fecha anterior de la productora (como en el resumen).
+   */
+  people: { entered: number; returning: number };
+};
+
+export type SeasonReport = {
+  /** Primera y última noche del rango (YYYY-MM-DD), las dos incluidas. */
+  from: string;
+  to: string;
+  asOf: string;
+  /** De la más vieja a la más nueva. */
+  nights: SeasonNight[];
+  /** Todas las noches del rango sumadas (ver `sumNightMetrics`). */
+  totals: NightMetricsTotals;
+  /** Por quien vendió o invitó, en todo el rango; `nights`: en cuántas vendió. */
+  byOrganizer: (NightMetricsCount & {
+    id: string | null;
+    name: string;
+    nights: number;
+  })[];
+  /**
+   * Personas distintas que ingresaron en el rango, por cuántas noches del
+   * rango vinieron, y cuántas ya habían venido antes del rango.
+   */
+  people: {
+    total: number;
+    once: number;
+    twice: number;
+    threeOrMore: number;
+    cameBefore: number;
+  };
+  hasPaidTickets: boolean;
+  /** Asistencia, promedios por fecha y mejores fechas: sólo las cerradas. */
+  summary: SeasonSummary;
+};
+
+export type SeasonSummary = {
+  /** Cuántas fechas del rango ya cerraron. */
+  closed: number;
+  /**
+   * La asistencia del rango (ver rangeAttendance): Σ ingresaron / Σ entradas
+   * de las fechas cerradas; las abiertas y las que vienen, aparte.
+   */
+  attendance: RangeAttendance;
+  /** Promedio por fecha cerrada (0 si ninguna cerró). */
+  averages: {
+    valid: number;
+    entered: number;
+    /** Promedio por fecha cerrada con venta (`tickets.sold > 0`); null si no hubo. */
+    raised: number | null;
+  };
+  /**
+   * Las fechas de las 3 mejores noches cerradas, de mayor a menor (a igual
+   * valor, la más nueva primero). Una noche con 0 no entra. En asistencia,
+   * sólo las de `SEASON_BEST_ATTENDANCE_MIN_TICKETS` entradas o más.
+   */
+  best: { entered: string[]; attendance: string[]; raised: string[] };
+};
+
+export type SeasonReportOptions = Pick<
+  NightMetricsOptions,
+  'byOrganizer' | 'statementTimeoutMs'
+> & { now?: Date };
+
+/** Un rango de más días no se pide de una vez (una temporada entra holgada). */
+export const SEASON_MAX_DAYS = 400;
+
+/** Una noche más chica no entra en "mejor asistencia": un 100 % de 5 no dice nada. */
+export const SEASON_BEST_ATTENDANCE_MIN_TICKETS = 50;
+
+function roundMoney(value: number) {
+  return Math.round(value * 100) / 100;
+}
+
+/**
+ * Las fechas de `from` a `to` (YYYY-MM-DD, incluidas: los eventos que
+ * empiezan desde las 06:00 de `from` hasta antes de las 06:00 del día
+ * siguiente a `to`), cada una con sus eventos sumados. Cuenta igual que el
+ * resumen del evento.
+ */
+export async function getSeasonReport(
+  db: Db,
+  { from, to }: { from: string; to: string },
+  options: SeasonReportOptions = {},
+): Promise<SeasonReport> {
+  const events = await getNightsBetween(db, {
+    from: nightKeyStart(from),
+    to: new Date(nightKeyStart(addDays(to, 1)).getTime() - 1),
+  });
+  const ids = events.map((row) => row.id);
+  const empty: SeasonReport = {
+    from,
+    to,
+    asOf: (options.now ?? new Date()).toISOString(),
+    nights: [],
+    totals: sumNightMetrics([]),
+    byOrganizer: [],
+    people: { total: 0, once: 0, twice: 0, threeOrMore: 0, cameBefore: 0 },
+    hasPaidTickets: false,
+    summary: seasonSummary([]),
+  };
+  if (ids.length === 0) return empty;
+
+  return readOnly(db, options.statementTimeoutMs, async (tx) => {
+    const metrics = await computeNightMetrics(
+      tx,
+      ids,
+      { kind: 'all' },
+      { byOrganizer: options.byOrganizer, entriesPerMinute: false },
+    );
+
+    // Cuándo se sacaron las entradas, por evento.
+    const ticket = nightTicketQuery(tx, ids, undefined, 'season_ticket');
+    const hoursBefore = sql`extract(epoch from (${ticket.nightStart} - ${ticket.createdAt})) / 3600`;
+    const timing = await tx
+      .select({
+        eventId: ticket.eventId,
+        bucket: sql<AnticipationBucket | null>`case
+          when ${ticket.nightStart} is null then null
+          when ${hoursBefore} < 24 then 'lastDay'
+          when ${hoursBefore} < 72 then 'days1to2'
+          when ${hoursBefore} < 192 then 'days3to7'
+          else 'moreThan7'
+        end`,
+        valid: sql<number>`count(*)::int`,
+      })
+      .from(ticket)
+      .where(eq(ticket.kind, 'valid'))
+      .groupBy(sql`1, 2`);
+
+    const [{ paidTypes }] = await tx
+      .select({
+        paidTypes: sql<number>`(count(*) filter (where ${ticketType.price} > 0))::int`,
+      })
+      .from(ticketType)
+      .where(inArray(ticketType.eventId, ids));
+
+    // Quién vino a qué noche: todas las noches de la productora hasta el fin
+    // del rango, para saber también quién ya había venido antes.
+    const until = nightKeyStart(addDays(to, 1)).toISOString();
+    const history = await tx
+      .select({ id: event.id })
+      .from(event)
+      .where(
+        and(
+          eq(event.isDeleted, false),
+          sql`(${nightStart}) < ${until}::timestamptz`,
+        ),
+      );
+    const visited = nightTicketQuery(
+      tx,
+      history.map((row) => row.id),
+      undefined,
+      'visit_ticket',
+    );
+    const person = personOf(visited.dni);
+    // Una vez por consulta (CTE): la usan las dos cuentas de abajo.
+    const visits = tx.$with('visits').as(
+      tx
+        .selectDistinct({
+          person: person.as('person'),
+          night: nightKeySql(visited.nightStart).as('night'),
+        })
+        .from(visited)
+        .where(
+          and(
+            eq(visited.kind, 'valid'),
+            enteredInWindow(visited),
+            sql`length(${person}) >= ${MIN_PERSON_LENGTH}`,
+          ),
+        ),
+    );
+    const withFirst = tx
+      .select({
+        person: visits.person,
+        night: visits.night,
+        first:
+          sql<string>`min(${visits.night}) over (partition by ${visits.person})`.as(
+            'first_night',
+          ),
+      })
+      .from(visits)
+      .as('with_first');
+    const peopleByNight = await tx
+      .with(visits)
+      .select({
+        night: withFirst.night,
+        entered: sql<number>`count(*)::int`,
+        returning: sql<number>`(count(*) filter (where ${withFirst.first} < ${withFirst.night}))::int`,
+      })
+      .from(withFirst)
+      .where(sql`${withFirst.night} between ${from} and ${to}`)
+      .groupBy(withFirst.night);
+    const perPerson = tx
+      .select({
+        nights:
+          sql<number>`(count(*) filter (where ${visits.night} between ${from} and ${to}))::int`.as(
+            'nights',
+          ),
+        first: sql<string>`min(${visits.night})`.as('first_night'),
+      })
+      .from(visits)
+      .groupBy(visits.person)
+      .as('per_person');
+    const loyalty = await tx
+      .with(visits)
+      .select({
+        nights: sql<number>`least(${perPerson.nights}, 3)::int`,
+        cameBefore: sql<boolean>`${perPerson.first} < ${from}`,
+        people: sql<number>`count(*)::int`,
+      })
+      .from(perPerson)
+      .where(sql`${perPerson.nights} > 0`)
+      .groupBy(sql`1, 2`);
+
+    return buildSeasonReport({
+      from,
+      to,
+      asOf: options.now?.toISOString() ?? metrics[0]?.asOf ?? empty.asOf,
+      metrics,
+      timing,
+      peopleByNight,
+      loyalty,
+      hasPaidTypes: paidTypes > 0,
+    });
+  });
+}
+
+type SeasonRows = {
+  from: string;
+  to: string;
+  asOf: string;
+  metrics: NightMetrics[];
+  timing: {
+    eventId: string;
+    bucket: AnticipationBucket | null;
+    valid: number;
+  }[];
+  peopleByNight: { night: string | null; entered: number; returning: number }[];
+  loyalty: { nights: number; cameBefore: boolean; people: number }[];
+  hasPaidTypes: boolean;
+};
+
+/** Arma la temporada con lo que devolvió la base (aparte, para probarlo solo). */
+export function buildSeasonReport(rows: SeasonRows): SeasonReport {
+  const byKey = new Map<string, NightMetrics[]>();
+  for (const metrics of rows.metrics) {
+    const key = metrics.nightKey;
+    if (!key) continue;
+    byKey.set(key, [...(byKey.get(key) ?? []), metrics]);
+  }
+  const keyByEvent = new Map<string, string>();
+  for (const [key, list] of byKey) {
+    for (const metrics of list) keyByEvent.set(metrics.event.id, key);
+  }
+  const anticipationByKey = new Map<
+    string,
+    Record<AnticipationBucket, number>
+  >();
+  for (const row of rows.timing) {
+    const key = keyByEvent.get(row.eventId);
+    if (!key || !row.bucket) continue;
+    const buckets =
+      anticipationByKey.get(key) ??
+      (Object.fromEntries(
+        ANTICIPATION_BUCKETS.map((bucket) => [bucket, 0]),
+      ) as Record<AnticipationBucket, number>);
+    buckets[row.bucket] += row.valid;
+    anticipationByKey.set(key, buckets);
+  }
+  const peopleByKey = new Map(
+    rows.peopleByNight.flatMap((row) =>
+      row.night
+        ? [[row.night, { entered: row.entered, returning: row.returning }]]
+        : [],
+    ),
+  );
+
+  const nights: SeasonNight[] = [...byKey.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, list]) => {
+      const totals = sumNightMetrics(list);
+      return {
+        key,
+        startsAt: earliestOf(list.map(nightStartOf)),
+        status: nightStatus(
+          list.map((metrics) => metrics.event),
+          rows.asOf,
+        ),
+        events: [...list]
+          .sort(
+            (a, b) =>
+              (nightStartOf(a) ?? '').localeCompare(nightStartOf(b) ?? '') ||
+              a.event.name.localeCompare(b.event.name),
+          )
+          .map((metrics) => ({
+            id: metrics.event.id,
+            name: metrics.event.name,
+          })),
+        invitationOnly: list.every(
+          (metrics) => metrics.event.inviteCondition === 'INVITATION',
+        ),
+        tickets: {
+          valid: totals.tickets.valid,
+          sold: totals.tickets.sold,
+          entered: totals.tickets.entered,
+        },
+        organizers: totals.organizers,
+        unpaid: Object.values(totals.unpaid).reduce((a, b) => a + b, 0),
+        raised: roundMoney(totals.raised),
+        anticipation:
+          anticipationByKey.get(key) ??
+          (Object.fromEntries(
+            ANTICIPATION_BUCKETS.map((bucket) => [bucket, 0]),
+          ) as Record<AnticipationBucket, number>),
+        people: peopleByKey.get(key) ?? { entered: 0, returning: 0 },
+      };
+    });
+
+  const organizers = new Map<
+    string,
+    NightMetricsCount & { id: string | null; name: string; keys: Set<string> }
+  >();
+  for (const metrics of rows.metrics) {
+    const key = keyByEvent.get(metrics.event.id);
+    for (const row of metrics.byOrganizer) {
+      const id = row.id ?? '';
+      const current = organizers.get(id) ?? {
+        id: row.id,
+        name: row.name,
+        valid: 0,
+        entered: 0,
+        keys: new Set<string>(),
+      };
+      current.valid += row.valid;
+      current.entered += row.entered;
+      if (key && row.valid > 0) current.keys.add(key);
+      organizers.set(id, current);
+    }
+  }
+  const byOrganizer = [...organizers.values()]
+    .filter((row) => row.valid > 0)
+    .map(({ keys, ...row }) => ({ ...row, nights: keys.size }))
+    .sort(
+      (a, b) =>
+        b.valid - a.valid ||
+        b.entered - a.entered ||
+        a.name.localeCompare(b.name),
+    );
+
+  const people = { total: 0, once: 0, twice: 0, threeOrMore: 0, cameBefore: 0 };
+  for (const row of rows.loyalty) {
+    people.total += row.people;
+    if (row.nights === 1) people.once += row.people;
+    else if (row.nights === 2) people.twice += row.people;
+    else people.threeOrMore += row.people;
+    if (row.cameBefore) people.cameBefore += row.people;
+  }
+
+  const totals = sumNightMetrics(rows.metrics);
+  return {
+    from: rows.from,
+    to: rows.to,
+    asOf: rows.asOf,
+    nights,
+    totals: { ...totals, raised: roundMoney(totals.raised) },
+    byOrganizer,
+    people,
+    hasPaidTickets:
+      rows.hasPaidTypes || totals.raised > 0 || totals.tickets.sold > 0,
+    summary: seasonSummary(nights),
+  };
+}
+
+/** Asistencia, promedios por fecha y mejores fechas de un rango (ver `SeasonSummary`). */
+export function seasonSummary(nights: SeasonNight[]): SeasonSummary {
+  const closed = nights.filter((night) => night.status === 'closed');
+  const average = (values: number[]) =>
+    values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0;
+  const withSales = closed.filter((night) => night.tickets.sold > 0);
+  const top = (list: SeasonNight[], value: (night: SeasonNight) => number) =>
+    list
+      .filter((night) => value(night) > 0)
+      .sort((a, b) => value(b) - value(a) || b.key.localeCompare(a.key))
+      .slice(0, 3)
+      .map((night) => night.key);
+  const attendance = (night: SeasonNight) => attendanceRate(night.tickets);
+  return {
+    closed: closed.length,
+    attendance: rangeAttendance(
+      nights.map((night) => ({ status: night.status, ...night.tickets })),
+    ),
+    averages: {
+      valid: average(closed.map((night) => night.tickets.valid)),
+      entered: average(closed.map((night) => night.tickets.entered)),
+      raised: withSales.length
+        ? roundMoney(average(withSales.map((night) => night.raised)))
+        : null,
+    },
+    best: {
+      entered: top(closed, (night) => night.tickets.entered),
+      attendance: top(
+        closed.filter(
+          (night) => night.tickets.valid >= SEASON_BEST_ATTENDANCE_MIN_TICKETS,
+        ),
+        attendance,
+      ),
+      raised: top(closed, (night) => night.raised),
+    },
+  };
 }

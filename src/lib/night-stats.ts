@@ -278,6 +278,11 @@ export const GENDER_LABELS: Record<string, string> = {
   unknown: 'Sin dato',
 };
 
+/** La fecha de hoy (YYYY-MM-DD), con el mismo corte de las 06:00 (ver nightKeyOf). */
+export function todayNightKey(now = new Date()) {
+  return nightKeyOf(now);
+}
+
 // ── Comparación con fechas anteriores ───────────────────────────────────────
 
 /** Minutos de cada tramo de la curva de ingresos. */
@@ -397,3 +402,18 @@ export function rangeAttendance(
 }
 
 export type RangeAttendance = ReturnType<typeof rangeAttendance>;
+
+/**
+ * El pie de una tabla de fechas, con una sola asistencia para el rango (la de
+ * rangeAttendance). Con alguna fecha sin cerrar, la fila "Fechas cerradas"
+ * lleva el % y "Total" no (`totalPercent: null`): suma fechas que todavía
+ * cambian. Con todas cerradas las dos filas serían iguales, así que va sólo
+ * "Total", con el mismo % de las cerradas.
+ */
+export function rangeFooter(attendance: RangeAttendance) {
+  const notClosed = attendance.open.dates + attendance.upcoming.dates;
+  return {
+    closedRow: attendance.closed.dates > 0 && notClosed > 0,
+    totalPercent: notClosed === 0 ? attendance.closed.percent : null,
+  };
+}

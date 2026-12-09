@@ -126,10 +126,12 @@ export function EmptyState({ children }: { children: React.ReactNode }) {
 export function LegendKey({
   kind,
   color,
+  opacity = 1,
   children,
 }: {
   kind: 'bar' | 'line';
   color: string;
+  opacity?: number;
   children: React.ReactNode;
 }) {
   return (
@@ -140,7 +142,7 @@ export function LegendKey({
           'inline-block shrink-0',
           kind === 'bar' ? 'size-2.5 rounded-sm' : 'h-0.5 w-4 rounded-full',
         )}
-        style={{ backgroundColor: color }}
+        style={{ backgroundColor: color, opacity }}
       />
       {children}
     </span>

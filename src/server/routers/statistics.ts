@@ -1,6 +1,10 @@
+import type { TenantPermission } from '@/lib/rbac/permissions';
+
 import { format } from 'date-fns';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import z from 'zod';
+
+import type { Db } from '@/drizzle';
 
 import {
   emittedTicket,
@@ -17,8 +21,10 @@ import {
   getNightMetrics,
   getNightReport,
   getNightsBetween,
+  getSeasonReport,
   isNightTicketGroup,
   type NightMetrics,
+  SEASON_MAX_DAYS,
   sumNightMetrics,
 } from '@/server/services/nightMetrics';
 import { permissionProcedure, router } from '@/server/trpc';
@@ -31,6 +37,44 @@ const SALES_TIME_ZONE = 'America/Argentina/Buenos_Aires';
 const rangeInput = z.object({ from: z.date(), to: z.date() });
 /** Los eventos de una noche (o uno solo); 50 alcanza para la noche más grande. */
 const nightInput = z.object({ eventIds: z.array(z.uuid()).min(1).max(50) });
+
+/** Lo que hace falta del contexto para filtrar organizadores. */
+type StatisticsContext = {
+  db: Db;
+  can: (permission: TenantPermission) => boolean;
+  session: { user: { id: string } };
+};
+
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+/** Un rango de fechas de noche (YYYY-MM-DD), las dos incluidas. */
+const seasonInput = z
+  .object({ from: day, to: day })
+  .refine(({ from, to }) => from <= to, 'El rango empieza después de terminar')
+  .refine(
+    ({ from, to }) =>
+      (Date.parse(to) - Date.parse(from)) / 86_400_000 < SEASON_MAX_DAYS,
+    `El rango no puede pasar de ${SEASON_MAX_DAYS} días`,
+  );
+
+/**
+ * El ranking de organizadores que puede ver quien mira: con "Ver todos los
+ * organizadores", entero; si no, sólo él y su equipo (sin la venta directa).
+ */
+async function visibleOrganizers<T extends { id: string | null }>(
+  ctx: StatisticsContext,
+  rows: T[],
+): Promise<T[]> {
+  if (ctx.can('organizers:read_all')) return rows;
+  const team = await ctx.db
+    .select({ id: user.id })
+    .from(user)
+    .where(eq(user.chiefOrganizerId, ctx.session.user.id));
+  const visible = new Set([
+    ctx.session.user.id,
+    ...team.map((member) => member.id),
+  ]);
+  return rows.filter((row) => row.id !== null && visible.has(row.id));
+}
 
 /** Los totales de la tabla comparativa, para una noche o varias sumadas. */
 function comparativeTotals(metrics: NightMetrics[]) {
@@ -142,20 +186,9 @@ export const statisticsRouter = router({
       );
       if (!report) return null;
 
-      let byOrganizer = withOrganizers ? report.byOrganizer : [];
-      if (withOrganizers && !ctx.can('organizers:read_all')) {
-        const team = await ctx.db
-          .select({ id: user.id })
-          .from(user)
-          .where(eq(user.chiefOrganizerId, ctx.session.user.id));
-        const visible = new Set([
-          ctx.session.user.id,
-          ...team.map((member) => member.id),
-        ]);
-        byOrganizer = byOrganizer.filter(
-          (row) => row.id !== null && visible.has(row.id),
-        );
-      }
+      const byOrganizer = withOrganizers
+        ? await visibleOrganizers(ctx, report.byOrganizer)
+        : [];
 
       // Cada evento, sin sus listas: lo que hace falta para la tabla por evento.
       const events = report.events.map((night) => ({
@@ -181,6 +214,21 @@ export const statisticsRouter = router({
   getBaseline: statisticsProcedure
     .input(nightInput)
     .query(({ ctx, input }) => getBaseline(ctx.db, input.eventIds)),
+  /** Las noches de un rango de fechas, con los mismos permisos del resumen. */
+  getSeason: statisticsProcedure
+    .input(seasonInput)
+    .query(async ({ ctx, input }) => {
+      const withOrganizers = ctx.can('organizers:statistics');
+      const report = await getSeasonReport(ctx.db, input, {
+        byOrganizer: withOrganizers,
+      });
+      return {
+        ...report,
+        byOrganizer: withOrganizers
+          ? await visibleOrganizers(ctx, report.byOrganizer)
+          : [],
+      };
+    }),
   getEmittedTicketsPerHour: statisticsProcedure
     .input(rangeInput.extend({ eventId: z.uuid().optional() }))
     .query(async ({ ctx, input }) => {
