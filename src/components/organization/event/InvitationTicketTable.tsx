@@ -27,7 +27,7 @@ import { type RouterOutputs } from '@/server/routers/app';
 import { trpc } from '@/server/trpc/client';
 import { INVITE_CODE_QUERY_PARAM } from '@/server/utils/constants';
 
-type InvitationCode = RouterOutputs['organizer']['getMyCodesNotUsed'][number];
+type InvitationCode = RouterOutputs['organizer']['getMyCodes'][number];
 
 // Con el panel abierto, el jefe puede redistribuir y el código pasa a otra persona.
 const CODE_NOT_YOURS_MESSAGE =
@@ -48,6 +48,16 @@ function CodeActions({
   onShare: (code: InvitationCode) => void;
   onToggleShared: (code: InvitationCode) => void;
 }) {
+  // Ya lo usaron: no se puede reenviar ni desmarcar.
+  if (code.usedBy !== null) {
+    return (
+      <div className='flex shrink-0 items-center gap-1'>
+        <Button type='button' size='sm' variant='outline' disabled>
+          Compartir
+        </Button>
+      </div>
+    );
+  }
   return (
     <div className='flex shrink-0 items-center gap-1'>
       <Button
@@ -191,12 +201,23 @@ function buildColumns(
       },
     },
     {
+      id: 'usedBy',
+      accessorFn: (row) => row.usedBy ?? '',
+      header: 'Lo emitió',
+      cell: ({ row }) => row.original.usedBy || '—',
+      meta: {
+        exportValue: (row) => row.original.usedBy ?? '',
+        exportHeader: 'Lo emitió',
+      },
+    },
+    {
       id: 'actions',
       accessorKey: 'shared',
       header: '',
       cell: ({ row }) => actions(row.original),
       meta: {
-        exportValue: (row) => (row.original.shared ? 'Sí' : 'No'),
+        exportValue: (row) =>
+          row.original.shared || row.original.usedBy !== null ? 'Sí' : 'No',
         exportHeader: 'Compartido',
       },
     },
@@ -285,8 +306,9 @@ export function InvitationTicketTable({
     [],
   );
 
-  const pending = codes.filter((c) => !c.shared);
-  const shared = codes.filter((c) => c.shared);
+  // Un código usado cuenta como compartido aunque no lo hayan marcado.
+  const pending = codes.filter((c) => !c.shared && c.usedBy === null);
+  const shared = codes.filter((c) => c.shared || c.usedBy !== null);
   const visible = tab === 'pending' ? pending : shared;
   const pageCount = Math.max(1, Math.ceil(visible.length / MOBILE_PAGE_SIZE));
   // Al compartir, la lista se achica: la página no puede quedar fuera de rango.
@@ -341,10 +363,18 @@ export function InvitationTicketTable({
         {pageCodes.map((code) => (
           <li key={code.code} className='flex items-center gap-3 p-3'>
             <div className='min-w-0 flex-1'>
-              <p className='font-medium text-accent'>#{code.shortId}</p>
-              {code.sharedWith && (
+              <p className='truncate font-medium text-accent'>
+                #{code.shortId}
+                {code.sharedWith && (
+                  <span className='font-normal text-accent/70'>
+                    {' '}
+                    (para: {code.sharedWith})
+                  </span>
+                )}
+              </p>
+              {code.usedBy !== null && (
                 <p className='truncate text-sm text-accent/70'>
-                  {code.sharedWith}
+                  Lo emitió: {code.usedBy || 'sin nombre'}
                 </p>
               )}
             </div>

@@ -10,7 +10,7 @@ export async function InvitationTicketTableWrapper({
   eventSlug: string;
   eventName: string;
 }) {
-  const codes = await trpc.organizer.getMyCodesNotUsed(eventId);
+  const codes = await trpc.organizer.getMyCodes(eventId);
   return (
     <InvitationTicketTable
       eventId={eventId}

@@ -37,15 +37,16 @@ export const organizerRouter = router({
       (relation) => relation.event && !relation.event.isDeleted,
     );
   }),
-  getMyCodesNotUsed: permissionProcedure('organizer:invitation_codes')
+  // Incluye los ya usados: el organizador ve quién terminó sacando el ticket.
+  getMyCodes: permissionProcedure('organizer:invitation_codes')
     .input(eventSchema.shape.id)
     .query(async ({ ctx, input }) => {
       const codes = await ctx.db.query.ticketXorganizer.findMany({
         where: and(
           eq(ticketXorganizer.organizerId, ctx.session.user.id),
-          isNull(ticketXorganizer.ticketId),
           eq(ticketXorganizer.eventId, input),
         ),
+        with: { emittedTicket: { columns: { fullName: true } } },
         orderBy: asc(ticketXorganizer.shortId),
       });
       return codes.map((row) => ({
@@ -55,6 +56,7 @@ export const organizerRouter = router({
         shared: row.shared,
         sharedWith: row.sharedWith,
         createdAt: row.createdAt,
+        usedBy: row.ticketId ? (row.emittedTicket?.fullName ?? '') : null,
       }));
     }),
   setCodeSharedWith: permissionProcedure('organizer:invitation_codes')
