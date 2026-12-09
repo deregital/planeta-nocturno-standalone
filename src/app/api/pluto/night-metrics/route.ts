@@ -14,7 +14,9 @@ import {
   TenantDeadlineError,
 } from '@/server/pluto/tenant-deadline';
 import {
+  getBaseline,
   getNightMetrics,
+  type NightBaseline,
   type NightMetrics,
 } from '@/server/services/nightMetrics';
 import { mapWithConcurrency } from '@/server/utils/map-with-concurrency';
@@ -35,6 +37,12 @@ const nightMetricsRequestSchema = z.object({
     )
     .min(1)
     .max(MAX_EVENTS),
+  /**
+   * Con `true`, cada evento vuelve también con `baseline`: con qué fechas
+   * anteriores de su productora se compara (ver getBaseline). Opcional para
+   * que los pedidos de siempre no tarden más.
+   */
+  baseline: z.boolean().optional(),
 });
 
 type ResultError = 'TENANT_NOT_FOUND' | 'EVENT_NOT_FOUND' | 'DATA_UNAVAILABLE';
@@ -98,6 +106,8 @@ export async function POST(request: Request) {
     string | null,
     Map<string, NightMetrics> | ResultError
   >();
+  // `null`: se pidió y no se pudo calcular a tiempo (las métricas sí vuelven).
+  const baselineByEvent = new Map<string, NightBaseline | null>();
 
   await mapWithConcurrency(
     [...eventIdsByTenant.entries()],
@@ -124,6 +134,11 @@ export async function POST(request: Request) {
           slug,
           new Map(metrics.map((item) => [item.event.id, item])),
         );
+        if (signed.body.baseline) {
+          await addBaselines(tenant.getDb, metrics, (eventId, baseline) =>
+            baselineByEvent.set(`${slug}|${eventId}`, baseline),
+          );
+        }
       } catch (error) {
         if (error instanceof TenantDeadlineError) {
           logger.warn(`${LOG_PREFIX} Tenant timed out`, {
@@ -150,9 +165,54 @@ export async function POST(request: Request) {
         return { tenant, eventId, error: tenantMetrics };
       }
       const metrics = tenantMetrics?.get(eventId);
-      return metrics
-        ? { tenant, eventId, metrics: forPluto(metrics) }
-        : { tenant, eventId, error: 'EVENT_NOT_FOUND' satisfies ResultError };
+      if (!metrics) {
+        return {
+          tenant,
+          eventId,
+          error: 'EVENT_NOT_FOUND' satisfies ResultError,
+        };
+      }
+      return signed.body.baseline
+        ? {
+            tenant,
+            eventId,
+            metrics: forPluto(metrics),
+            baseline: baselineByEvent.get(`${tenant}|${eventId}`) ?? null,
+          }
+        : { tenant, eventId, metrics: forPluto(metrics) };
     }),
   });
+
+  /**
+   * La comparación de cada evento, una vez por fecha y tipo (sólo
+   * invitaciones o con venta): los eventos de la misma fecha y tipo
+   * comparten la suya. Con su propio plazo; si se vence o falla, esos
+   * eventos vuelven con `baseline: null` y sus métricas igual.
+   */
+  async function addBaselines(
+    getDb: () => Promise<Parameters<typeof getBaseline>[0]>,
+    metrics: NightMetrics[],
+    set: (eventId: string, baseline: NightBaseline | null) => void,
+  ) {
+    const groups = new Map<string, string[]>();
+    for (const item of metrics) {
+      const key = `${item.nightKey}|${item.event.inviteCondition === 'INVITATION'}`;
+      groups.set(key, [...(groups.get(key) ?? []), item.event.id]);
+    }
+    for (const eventIds of groups.values()) {
+      try {
+        const baseline = await withDeadline(async () =>
+          getBaseline(await getDb(), eventIds, new Date(), {
+            statementTimeoutMs: plutoTimeouts.statementMs,
+          }),
+        );
+        for (const eventId of eventIds) set(eventId, baseline);
+      } catch (error) {
+        logger.warn(`${LOG_PREFIX} Unable to compute baseline`, {
+          error,
+        });
+        for (const eventId of eventIds) set(eventId, null);
+      }
+    }
+  }
 }

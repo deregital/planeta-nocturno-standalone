@@ -21,12 +21,16 @@ export type GroupSeed = {
   totalAmount?: number;
   /** Cuándo se emitieron sus entradas, en minutos desde START. */
   createdAt?: number;
+  /** Cuándo se acreditó el pago, en minutos desde START (si no, sin fecha). */
+  paidAt?: number;
   /** Una entrada por elemento: los minutos de cada escaneo desde START. */
   tickets: {
     typeId: string;
     scans?: number[];
     legacyScanAt?: number;
-    gender?: 'female' | 'male';
+    gender?: 'female' | 'male' | 'other' | '';
+    dni?: string;
+    birthDate?: string;
   }[];
 };
 
@@ -35,8 +39,8 @@ export async function insertGroup(raw: Pool, seed: GroupSeed) {
   const createdAt = at(seed.createdAt ?? -24 * 60);
   await raw.query(
     `INSERT INTO "ticketGroup" (id, status, "amountTickets", event_id, "invitedById",
-       "isOrganizerGroup", "totalAmount", "paymentMethod", "createdAt")
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+       "isOrganizerGroup", "totalAmount", "paymentMethod", "createdAt", "paidAt")
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
     [
       groupId,
       seed.status,
@@ -47,6 +51,7 @@ export async function insertGroup(raw: Pool, seed: GroupSeed) {
       seed.totalAmount ?? 0,
       seed.paymentMethod ?? null,
       createdAt,
+      seed.paidAt === undefined ? null : at(seed.paidAt),
     ],
   );
 
@@ -74,10 +79,10 @@ export async function insertGroup(raw: Pool, seed: GroupSeed) {
          "birthDate", slug, "ticketTypeId", "ticketGroupId", "eventId", "shortId",
          scanned, "scannedAt", "createdAt")
        VALUES ($1, 'Persona', $2, 'persona@mail.test', $10, '+5491155550000',
-         '2000-01-01', $3, $4, $5, $6, $7, $8, $9, $11)`,
+         $12, $3, $4, $5, $6, $7, $8, $9, $11)`,
       [
         ticketId,
-        String(30_000_000 + shortId),
+        ticket.dni ?? String(30_000_000 + shortId),
         `entrada-${ticketId.slice(0, 8)}`,
         ticket.typeId,
         groupId,
@@ -87,6 +92,7 @@ export async function insertGroup(raw: Pool, seed: GroupSeed) {
         lastScan === null ? null : at(lastScan),
         ticket.gender ?? 'female',
         createdAt,
+        ticket.birthDate ?? '2000-01-01',
       ],
     );
     for (const minutes of scans) {
