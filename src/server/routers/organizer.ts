@@ -1,5 +1,5 @@
 import { TRPCError } from '@trpc/server';
-import { and, asc, desc, eq, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 
 import {
@@ -123,6 +123,35 @@ export const organizerRouter = router({
       }
 
       return updated[0];
+    }),
+  // Compartir varios de una vez. Devuelve sólo los que siguen siendo suyos:
+  // el resto lo redistribuyeron o ya se usó mientras tenía la lista abierta.
+  setCodesShared: permissionProcedure('organizer:invitation_codes')
+    .input(
+      z.object({
+        eventId: eventSchema.shape.id,
+        codes: z.array(z.string().min(1)).min(1).max(500),
+        sharedWith: z.string().trim().max(200).optional(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const values: { shared: boolean; sharedWith?: string } = { shared: true };
+      if (input.sharedWith) values.sharedWith = input.sharedWith;
+      return ctx.db
+        .update(ticketXorganizer)
+        .set(values)
+        .where(
+          and(
+            eq(ticketXorganizer.eventId, input.eventId),
+            inArray(ticketXorganizer.code, input.codes),
+            eq(ticketXorganizer.organizerId, ctx.session.user.id),
+            isNull(ticketXorganizer.ticketId),
+          ),
+        )
+        .returning({
+          code: ticketXorganizer.code,
+          sharedWith: ticketXorganizer.sharedWith,
+        });
     }),
   getMyCode: permissionProcedure('organizer:act').query(async ({ ctx }) => {
     const code = await ctx.db.query.user.findFirst({
