@@ -13,6 +13,7 @@ import {
   ticketGroup,
   user,
 } from '@/drizzle/schema';
+import { dayRangeInput, nightRangeBounds } from '@/lib/night-range';
 import {
   attendanceRate,
   defaultNightKey,
@@ -34,7 +35,11 @@ const statisticsProcedure = permissionProcedure('statistics:read');
 /** La hora de cada compra en el gráfico, como la ve quien vende. */
 const SALES_TIME_ZONE = 'America/Argentina/Buenos_Aires';
 
-const rangeInput = z.object({ from: z.date(), to: z.date() });
+/**
+ * Un rango de fechas, de 06:00 a 06:00 como en Estadísticas y /control (ver
+ * nightRangeBounds): un evento del 31/12 a las 23:00 es de diciembre.
+ */
+const rangeInput = dayRangeInput;
 /** Los eventos de una noche (o uno solo); 50 alcanza para la noche más grande. */
 const nightInput = z.object({ eventIds: z.array(z.uuid()).min(1).max(50) });
 
@@ -89,14 +94,16 @@ function comparativeTotals(metrics: NightMetrics[]) {
 
 // Todas las cuentas salen de las métricas de la noche (nightMetrics): las
 // mismas entradas, ingresos y recaudado que ven el organizador, /control y
-// Pluto. Un rango de fechas son las noches que empiezan en ese rango.
+// Pluto. Un rango de fechas son los eventos que empiezan en esas fechas.
 export const statisticsRouter = router({
   getStatistics: statisticsProcedure
     .input(rangeInput.extend({ eventId: z.uuid().optional() }))
     .query(async ({ input, ctx }) => {
       const eventIds = input.eventId
         ? [input.eventId]
-        : (await getNightsBetween(ctx.db, input)).map((night) => night.id);
+        : (await getNightsBetween(ctx.db, nightRangeBounds(input))).map(
+            (night) => night.id,
+          );
       const totals = sumNightMetrics(
         await getNightMetrics(
           ctx.db,
@@ -123,7 +130,7 @@ export const statisticsRouter = router({
   getEventsStats: statisticsProcedure
     .input(rangeInput)
     .query(async ({ ctx, input }) => {
-      const nights = await getNightsBetween(ctx.db, input);
+      const nights = await getNightsBetween(ctx.db, nightRangeBounds(input));
       const metrics = await getNightMetrics(
         ctx.db,
         nights.map((night) => night.id),
@@ -142,7 +149,7 @@ export const statisticsRouter = router({
     .query(async ({ ctx, input }) => {
       const [locations, nights] = await Promise.all([
         ctx.db.select({ id: location.id, name: location.name }).from(location),
-        getNightsBetween(ctx.db, input),
+        getNightsBetween(ctx.db, nightRangeBounds(input)),
       ]);
       const metrics = await getNightMetrics(
         ctx.db,
@@ -234,7 +241,7 @@ export const statisticsRouter = router({
     .query(async ({ ctx, input }) => {
       const nights = input.eventId
         ? [{ id: input.eventId }]
-        : await getNightsBetween(ctx.db, input);
+        : await getNightsBetween(ctx.db, nightRangeBounds(input));
       if (nights.length === 0) return { chartData: [], events: [] };
 
       // Las mismas entradas que cuentan como de la noche, por la hora (en

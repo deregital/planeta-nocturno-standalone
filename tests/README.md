@@ -24,6 +24,7 @@ carpeta pisó `.next`). Si el golden path pide más códigos de invitación:
 | `instance-resolution.test.mjs`  | `test:instance-resolution` | Qué plataforma atiende cada dominio                                        |
 | `environment.test.mjs`          | `test:environment`         | Variables de entorno de single y multi-tenant                              |
 | `guide-videos.test.mjs`         | `test:guide-videos`        | Qué video de ayuda corresponde a cada pantalla                             |
+| `night-range.test.ts`           | `test:night-range`         | Rangos de fechas de 06:00 a 06:00 y qué compras cuentan como entradas      |
 | `user-import-roundtrip.test.ts` | `test:user-import`         | Exportar e importar usuarios sin perder datos                              |
 | `ticket-pdf.test.ts`            | `test:ticket-pdf`          | Entrada con diseño propio del evento; sin fondo, sale la de siempre        |
 | `control-kpis.test.ts`          | `test:control-kpis`        | Cifras del panel central: qué va en Hoy, ritmo, totales, mes y ranking     |

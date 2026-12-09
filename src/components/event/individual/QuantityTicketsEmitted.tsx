@@ -1,79 +1,75 @@
 import { ScanHeart, ScanQrCode, Ticket } from 'lucide-react';
 
 import { Separator } from '@/components/ui/separator';
-import { type RouterOutputs } from '@/server/routers/app';
+import { formatCount, formatShare } from '@/lib/night-stats';
+import { type EventTicketSummary } from '@/server/services/eventTicketSummary';
 
+/**
+ * Entradas e ingresos del evento con las mismas cuentas que Estadísticas,
+ * /control y Pluto (ver getEventTicketSummary). Los porcentajes, enteros
+ * (percentOf).
+ */
 export function QuantityTicketsEmitted({
-  tickets,
+  summary,
   maxAvailable,
-  organizerTickets,
+  showOrganizers = false,
 }: {
-  tickets: NonNullable<
-    RouterOutputs['events']['getBySlug']
-  >['ticketGroups'][number]['emittedTickets'];
-  organizerTickets?: NonNullable<
-    RouterOutputs['events']['getBySlug']
-  >['ticketGroups'][number]['emittedTickets'];
+  summary: EventTicketSummary;
   maxAvailable?: number;
+  showOrganizers?: boolean;
 }) {
-  const scannedTickets = tickets.filter((ticket) => ticket.scannedAt !== null);
-  const scannedOrganizerTickets = organizerTickets?.filter(
-    (ticket) => ticket.scannedAt !== null,
-  );
-
-  const emittedPercentage =
-    maxAvailable && maxAvailable > 0
-      ? (tickets.length / maxAvailable) * 100
-      : 0;
-
-  const scannedPercentage =
-    tickets.length > 0 ? (scannedTickets.length / tickets.length) * 100 : 0;
-
-  const scannedOrganizerPercentage =
-    organizerTickets && organizerTickets.length > 0
-      ? ((scannedOrganizerTickets?.length ?? 0) / organizerTickets.length) * 100
-      : 0;
+  const { valid, entered, scannedOutsideWindow, organizers } = summary;
 
   return (
-    <div className='flex mx-4 flex-col justify-center sm:gap-4 sm:flex-row '>
-      <div className='flex flex-row gap-x-2 items-center'>
-        <Ticket />
-        <p className='flex items-center gap-x-0.5'>
-          Tickets emitidos: {tickets.length}
-          {maxAvailable &&
-            ` de ${maxAvailable} (${emittedPercentage.toFixed(2)}%)`}
+    <div className='mx-4 flex flex-col items-center gap-1'>
+      <div className='flex flex-col justify-center sm:flex-row sm:flex-wrap sm:gap-4'>
+        <div className='flex flex-row items-center gap-x-2'>
+          <Ticket className='shrink-0' />
+          <p>
+            Tickets emitidos: {formatCount(valid)}
+            {maxAvailable
+              ? ` de ${formatCount(maxAvailable)} (${formatShare(valid, maxAvailable)})`
+              : null}
+          </p>
+        </div>
+        <div className='hidden items-center justify-center sm:flex'>
+          <Separator
+            orientation='vertical'
+            className='border-accent-ultra-light border'
+          />
+        </div>
+        <div className='flex flex-row items-center gap-x-2'>
+          <ScanQrCode className='shrink-0' />
+          <p>
+            Ingresaron: {formatCount(entered)} de {formatCount(valid)} (
+            {formatShare(entered, valid)})
+          </p>
+        </div>
+        {showOrganizers && (
+          <>
+            <div className='hidden items-center justify-center sm:flex'>
+              <Separator
+                orientation='vertical'
+                className='border-accent-ultra-light border'
+              />
+            </div>
+            <div className='flex flex-row items-center gap-x-2'>
+              <ScanHeart className='shrink-0' />
+              <p>
+                Organizadores que ingresaron: {formatCount(organizers.entered)}{' '}
+                de {formatCount(organizers.valid)} (
+                {formatShare(organizers.entered, organizers.valid)})
+              </p>
+            </div>
+          </>
+        )}
+      </div>
+      {scannedOutsideWindow > 0 && (
+        <p className='text-center text-sm text-accent/70'>
+          {scannedOutsideWindow === 1
+            ? '1 escaneada fuera del horario del evento: no cuenta como ingreso.'
+            : `${formatCount(scannedOutsideWindow)} escaneadas fuera del horario del evento: no cuentan como ingreso.`}
         </p>
-      </div>
-      <div className='flex items-center justify-center'>
-        <Separator
-          orientation='vertical'
-          className='border-accent-ultra-light border'
-        />
-      </div>
-      <div className='flex flex-row gap-x-2 items-center'>
-        <ScanQrCode />
-        <p className='flex items-center gap-x-0.5'>
-          Tickets escaneados: {scannedTickets.length} de {tickets.length} (
-          {scannedPercentage.toFixed(2)}%)
-        </p>
-      </div>
-      {organizerTickets && (
-        <>
-          <div className='flex items-center justify-center'>
-            <Separator
-              orientation='vertical'
-              className='border-accent-ultra-light border'
-            />
-          </div>
-          <div className='flex flex-row gap-x-2 items-center'>
-            <ScanHeart />
-            <p className='flex items-center gap-x-0.5'>
-              Organizadores escaneados: {scannedOrganizerTickets?.length ?? 0}{' '}
-              de {organizerTickets.length} (
-              {scannedOrganizerPercentage.toFixed(2)}%)
-            </p>
-          </div>
-        </>
       )}
     </div>
   );

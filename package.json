@@ -21,6 +21,7 @@
     "test:instance-resolution": "node --test tests/instance-resolution.test.mjs",
     "test:environment": "node --test tests/environment.test.mjs",
     "test:guide-videos": "node --test tests/guide-videos.test.mjs",
+    "test:night-range": "node --import tsx --test tests/night-range.test.ts",
     "test:user-import": "node --import tsx --test tests/user-import-roundtrip.test.ts",
     "test:hold-countdown": "node --import tsx --test tests/hold-countdown.test.ts",
     "test:transaction-retry": "node --import tsx --test tests/transaction-retry.test.ts",
