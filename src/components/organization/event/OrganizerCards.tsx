@@ -3,6 +3,7 @@
 import { useMemo } from 'react';
 
 import { Card, CardContent } from '@/components/ui/card';
+import { formatCount, formatPercent } from '@/lib/night-stats';
 import {
   buildAdminOrganizerCards,
   buildChiefTeamOrganizerCards,
@@ -69,8 +70,9 @@ export function OrganizerCards({
                     {organizer.fullName}
                   </h3>
                   <p className='text-sm text-muted-foreground tabular-nums'>
-                    {organizer.emittedCount} de {organizer.maxEmitible} (
-                    {organizer.emissionPercent.toFixed(1)}%) tickets emitidos
+                    {formatCount(organizer.emittedCount)} de{' '}
+                    {formatCount(organizer.maxEmitible)} (
+                    {formatPercent(organizer.emissionPercent)}) tickets emitidos
                   </p>
                 </div>
               </CardContent>

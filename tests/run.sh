@@ -38,7 +38,9 @@ rapido() {
   step "resolución de plataforma" npm run -s test:instance-resolution
   step "variables de entorno" npm run -s test:environment
   step "videos de ayuda" npm run -s test:guide-videos
+  step "rangos de fechas (06:00 a 06:00)" npm run -s test:night-range
   step "entrada en PDF personalizada" npm run -s test:ticket-pdf
+  step "cifras del panel central" npm run -s test:control-kpis
   step "importación de usuarios" npm run -s test:user-import
   step "cuenta regresiva de la reserva" npm run -s test:hold-countdown
   step "reintento ante deadlock" npm run -s test:transaction-retry
@@ -46,6 +48,7 @@ rapido() {
   step "agendar contactos (reglas)" npm run -s test:contact-scan
   step "QR de contacto del organizador" npm run -s test:contact-vcard
   step "lectura de QR de contacto" npm run -s test:contact-card-qr
+  step "mis invitados (cuentas)" npm run -s test:my-guests
 }
 
 levantar_stack() {
