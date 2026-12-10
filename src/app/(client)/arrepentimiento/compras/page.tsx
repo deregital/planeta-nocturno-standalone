@@ -3,6 +3,7 @@ import type { Metadata, Route } from 'next';
 import { Clock } from 'lucide-react';
 import { cookies } from 'next/headers';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 
 import { WithdrawalFlow } from '@/app/(client)/arrepentimiento/compras/flow';
 import { Button } from '@/components/ui/button';
@@ -20,7 +21,13 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: `Elegí la compra · ${producerName}` };
 }
 
+const SELF_SERVICE_DISABLED: boolean = true;
+
 export default async function WithdrawalPurchasesPage() {
+  // Arrepentimiento automático desactivado: los links que ya se mandaron
+  // llevan a las instrucciones para pedir el reembolso por mail.
+  if (SELF_SERVICE_DISABLED) redirect(WITHDRAWAL_PATH as Route);
+
   const { db, instance } = await getCurrentRequestContext();
   const token = (await cookies()).get(WITHDRAWAL_COOKIE)?.value;
   const access = token ? readWithdrawalToken(token, instance.slug) : null;

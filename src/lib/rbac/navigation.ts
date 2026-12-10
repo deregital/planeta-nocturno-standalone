@@ -51,11 +51,13 @@ export const BACKOFFICE_ROUTES: readonly BackofficeRoute[] = [
     title: 'Base de Datos',
     anyOf: ['database:read'],
   },
-  {
-    href: '/admin/arrepentimientos' as Route,
-    title: 'Arrepentimientos',
-    anyOf: ['withdrawals:manage'],
-  },
+  // Arrepentimientos desactivado: por ahora el comprador pide el reembolso por
+  // mail al contacto de la productora (ver /arrepentimiento).
+  // {
+  //   href: '/admin/arrepentimientos' as Route,
+  //   title: 'Arrepentimientos',
+  //   anyOf: ['withdrawals:manage'],
+  // },
   {
     href: '/admin/users',
     title: 'Organizadores',
