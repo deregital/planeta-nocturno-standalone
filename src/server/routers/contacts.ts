@@ -2,6 +2,8 @@ import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
 import {
+  CONTACT_CUSTOM_ID_MAX_LENGTH,
+  CONTACT_CUSTOM_ID_PATTERN,
   CONTACT_NOTE_MAX_LENGTH,
   MAX_CONTACT_SYNC,
 } from '@/lib/contacts/contact-scan';
@@ -12,6 +14,7 @@ import {
   hasContactsAccess,
   listContacts,
   recordContactScan,
+  updateContactCustomId,
   updateContactNote,
   type ContactScanRecord,
 } from '@/server/services/organizerContacts';
@@ -38,6 +41,15 @@ const contactsProcedure = permissionProcedure('organizer:contacts').use(
 );
 
 const noteSchema = z.string().max(CONTACT_NOTE_MAX_LENGTH).nullable();
+
+const customIdSchema = z
+  .string()
+  .trim()
+  .max(CONTACT_CUSTOM_ID_MAX_LENGTH, {
+    error: `El ID no puede superar los ${CONTACT_CUSTOM_ID_MAX_LENGTH} caracteres`,
+  })
+  .regex(CONTACT_CUSTOM_ID_PATTERN, { error: 'El ID sólo puede tener números' })
+  .transform((value) => value || null);
 
 const scanSchema = z.object({
   /** Lo genera el celular: una subida repetida no duplica el contacto. */
@@ -144,6 +156,31 @@ export const contactsRouter = router({
         });
       }
       return { ok: true };
+    }),
+
+  /** ID personalizable del contacto (vacío lo borra). */
+  updateCustomId: contactsProcedure
+    .input(z.object({ id: z.uuid(), customId: customIdSchema }))
+    .mutation(async ({ ctx, input }) => {
+      const result = await updateContactCustomId(
+        ctx.db,
+        ctx.session.user.id,
+        input.id,
+        input.customId,
+      );
+      if (result === 'not-found') {
+        throw new TRPCError({
+          code: 'NOT_FOUND',
+          message: 'No encontramos ese contacto.',
+        });
+      }
+      if (result === 'taken') {
+        throw new TRPCError({
+          code: 'CONFLICT',
+          message: 'Ya tenés otro contacto con ese ID.',
+        });
+      }
+      return { customId: input.customId };
     }),
 
   /** Saca el contacto de su lista. No toca el ticket ni los de otros organizadores. */

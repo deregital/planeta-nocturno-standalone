@@ -469,6 +469,79 @@ describe('borrar contacto', () => {
   });
 });
 
+describe('ID personalizable', () => {
+  it('se edita, no se repite entre los suyos y otro organizador puede usarlo', async () => {
+    const scan = (organizerId: string, ticketId: string) =>
+      caller(organizerId).contacts.scan({
+        clientScanId: randomUUID(),
+        code: qr(ticketId),
+        at: Date.now(),
+      });
+    const first = await scan(orgA, tickets[feria]![4]!);
+    const second = await scan(orgA, tickets[feria]![5]!);
+    const theirs = await scan(orgB, tickets[feria]![4]!);
+    const idOf = async (organizerId: string, contactId: string) =>
+      (await caller(organizerId).contacts.list()).find(
+        (contact) => contact.id === contactId,
+      )?.customId;
+
+    assert.equal(await idOf(orgA, first.contact!.id), null);
+    await caller(orgA).contacts.updateCustomId({
+      id: first.contact!.id,
+      customId: ' 42 ',
+    });
+    assert.equal(await idOf(orgA, first.contact!.id), '42');
+
+    // Repetido entre los suyos: no.
+    await expectTrpcError(
+      caller(orgA).contacts.updateCustomId({
+        id: second.contact!.id,
+        customId: '42',
+      }),
+      'CONFLICT',
+    );
+    // Volver a guardar el mismo en el mismo contacto: sí.
+    await caller(orgA).contacts.updateCustomId({
+      id: first.contact!.id,
+      customId: '42',
+    });
+    // Otro organizador puede usar el mismo número.
+    await caller(orgB).contacts.updateCustomId({
+      id: theirs.contact!.id,
+      customId: '42',
+    });
+    assert.equal(await idOf(orgB, theirs.contact!.id), '42');
+
+    // Sólo números, y no puede tocar los de otro.
+    await expectTrpcError(
+      caller(orgA).contacts.updateCustomId({
+        id: second.contact!.id,
+        customId: 'A-1',
+      }),
+      'BAD_REQUEST',
+    );
+    await expectTrpcError(
+      caller(orgB).contacts.updateCustomId({
+        id: second.contact!.id,
+        customId: '7',
+      }),
+      'NOT_FOUND',
+    );
+
+    // Vacío lo borra y libera el número.
+    await caller(orgA).contacts.updateCustomId({
+      id: first.contact!.id,
+      customId: '',
+    });
+    assert.equal(await idOf(orgA, first.contact!.id), null);
+    await caller(orgA).contacts.updateCustomId({
+      id: second.contact!.id,
+      customId: '42',
+    });
+    assert.equal(await idOf(orgA, second.contact!.id), '42');
+  });
+});
+
 describe('QR de contacto (sin ticket)', () => {
   /** Organizador con la opción en un evento que no está pasando. */
   let orgSinEventosActivos: string;

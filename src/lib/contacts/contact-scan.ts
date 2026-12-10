@@ -9,6 +9,10 @@ export const CONTACT_SCAN_LEAD_MS = 12 * 60 * 60 * 1000;
 
 export const CONTACT_NOTE_MAX_LENGTH = 1000;
 
+/** ID personalizable del contacto: como el de las plataformas, sólo números. */
+export const CONTACT_CUSTOM_ID_MAX_LENGTH = 100;
+export const CONTACT_CUSTOM_ID_PATTERN = /^\d*$/;
+
 /** Escaneos por subida de la cola offline. */
 export const MAX_CONTACT_SYNC = 50;
 
@@ -86,10 +90,7 @@ export function mergeNote(
  * - `invalid`: el QR no es un ticket.
  */
 export type ContactScanOutcome =
-  | 'created'
-  | 'existing'
-  | 'not-allowed'
-  | 'invalid';
+  'created' | 'existing' | 'not-allowed' | 'invalid';
 
 export const CONTACT_SCAN_TEXTS: Record<ContactScanOutcome, string> = {
   created: 'Contacto agendado',

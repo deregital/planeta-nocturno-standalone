@@ -594,6 +594,9 @@ model OrganizerContact {
   /// 20261202120000_contact_card: Prisma no los expresa).
   phoneKey        String?
   mailKey         String?
+  /// ID personalizable (sólo números). Único por organizador con un índice
+  /// parcial (en la migración 20261210120000_contact_custom_id).
+  customId        String?
 
   @@unique([organizerId, emittedTicketId], map: "organizerContact_organizerId_emittedTicketId_key")
   @@index([organizerId, scannedAt(sort: Desc)], map: "organizerContact_organizerId_scannedAt_idx")

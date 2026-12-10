@@ -1119,6 +1119,8 @@ export const organizerContact = pgTable(
     /** Teléfono (dígitos) y mail (minúsculas): no duplicar un QR de contacto. */
     phoneKey: text(),
     mailKey: text(),
+    /** ID personalizable (sólo números), único entre los contactos del organizador. */
+    customId: text(),
   },
   (table) => [
     uniqueIndex('organizerContact_clientScanId_key').using(
@@ -1139,6 +1141,13 @@ export const organizerContact = pgTable(
         table.mailKey.asc().nullsLast().op('text_ops'),
       )
       .where(sql`"mailKey" IS NOT NULL`),
+    uniqueIndex('organizerContact_organizerId_customId_key')
+      .using(
+        'btree',
+        table.organizerId.asc().nullsLast().op('uuid_ops'),
+        table.customId.asc().nullsLast().op('text_ops'),
+      )
+      .where(sql`"customId" IS NOT NULL`),
     uniqueIndex('organizerContact_organizerId_emittedTicketId_key').using(
       'btree',
       table.organizerId.asc().nullsLast().op('uuid_ops'),
