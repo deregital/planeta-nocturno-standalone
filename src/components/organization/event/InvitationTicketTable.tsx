@@ -36,6 +36,10 @@ const CODE_NOT_YOURS_MESSAGE =
 
 const MOBILE_PAGE_SIZE = 10;
 
+// El tema no define `primary`: sin esto la casilla tildada queda en blanco.
+const SELECT_CHECKBOX_CLASS =
+  'border-accent/50 data-[state=checked]:border-button data-[state=checked]:bg-button data-[state=checked]:text-on-accent';
+
 function isNotFound(error: { data?: { code?: string } | null }) {
   return error.data?.code === 'NOT_FOUND';
 }
@@ -475,6 +479,7 @@ export function InvitationTicketTable({
         tab === 'pending'
           ? (code) => (
               <Checkbox
+                className={SELECT_CHECKBOX_CLASS}
                 checked={selected.has(code.code)}
                 aria-label={`Seleccionar #${code.shortId}`}
                 onCheckedChange={(checked) =>
@@ -544,6 +549,7 @@ export function InvitationTicketTable({
               // El área de toque es más grande que la casilla.
               <label className='-m-2 shrink-0 p-2'>
                 <Checkbox
+                  className={SELECT_CHECKBOX_CLASS}
                   checked={selected.has(code.code)}
                   aria-label={`Seleccionar #${code.shortId}`}
                   onCheckedChange={(checked) =>
