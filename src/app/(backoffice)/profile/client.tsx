@@ -9,6 +9,7 @@ import { UserForm, type UserData } from '@/components/admin/config/UserForm';
 import OrganizerLinks from '@/components/admin/organizer/OrganizerLinks';
 import { usePermissions } from '@/components/rbac/PermissionsProvider';
 import { Separator } from '@/components/ui/separator';
+import { type UserLinkView } from '@/lib/links/user-links';
 
 export default function ProfileClient({
   initialData,
@@ -17,7 +18,7 @@ export default function ProfileClient({
   initialData: Omit<UserData, 'password'>;
   links: {
     mercadopago?: string | null;
-    googleDriveUrl?: string | null;
+    links: UserLinkView[];
   };
 }) {
   const router = useRouter();
@@ -44,7 +45,7 @@ export default function ProfileClient({
         <OrganizerLinks
           mode='self'
           mercadopago={links.mercadopago}
-          googleDriveUrl={links.googleDriveUrl}
+          links={links.links}
         />
       </div>
       <div className='max-w-2xl mx-auto w-full'>

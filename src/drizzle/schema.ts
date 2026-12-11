@@ -477,7 +477,6 @@ export const user = pgTable(
     instagram: text(),
     shortId: serial().notNull(),
     chiefOrganizerId: uuid(),
-    googleDriveUrl: text(),
     mercadopago: text(),
   },
   (table) => [
@@ -1184,6 +1183,42 @@ export const organizerContact = pgTable(
       columns: [table.organizerId],
       foreignColumns: [user.id],
       name: 'organizerContact_organizerId_fkey',
+    })
+      .onUpdate('cascade')
+      .onDelete('cascade'),
+  ],
+);
+
+/** Enlace del usuario (hasta 5) que aparece en su barra de arriba. */
+export const userLink = pgTable(
+  'userLink',
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    userId: uuid().notNull(),
+    url: text().notNull(),
+    /** Nombre que puso el usuario; si no hay, se muestra title o el dominio. */
+    label: text(),
+    /** <title> de la página, leído al guardar. */
+    title: text(),
+    /** Ícono del sitio como data URL, leído al guardar. */
+    icon: text(),
+    /** Cuándo se buscó el ícono por última vez (null: todavía no se buscó). */
+    iconCheckedAt: timestamp({ withTimezone: true, mode: 'string' }),
+    position: integer().default(0).notNull(),
+    createdAt: timestamp({ withTimezone: true, mode: 'string' })
+      .default(sql`CURRENT_TIMESTAMP`)
+      .notNull(),
+  },
+  (table) => [
+    index('userLink_userId_position_idx').using(
+      'btree',
+      table.userId.asc().nullsLast().op('uuid_ops'),
+      table.position.asc().nullsLast().op('int4_ops'),
+    ),
+    foreignKey({
+      columns: [table.userId],
+      foreignColumns: [user.id],
+      name: 'userLink_userId_fkey',
     })
       .onUpdate('cascade')
       .onDelete('cascade'),

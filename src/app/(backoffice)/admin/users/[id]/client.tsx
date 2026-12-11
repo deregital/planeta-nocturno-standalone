@@ -157,7 +157,7 @@ export default function Client({ organizerId }: { organizerId: string }) {
         </div>
         <OrganizerLinks
           mercadopago={info?.organizer.mercadopago}
-          googleDriveUrl={info?.organizer.googleDriveUrl}
+          links={info?.organizer.links}
           organizerId={organizerId}
         />
       </div>

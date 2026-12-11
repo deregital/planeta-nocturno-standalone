@@ -27,7 +27,6 @@ model User {
   gender         String
   instagram      String?
   mercadopago    String?
-  googleDriveUrl String?
   role           Role
   accessRoleId   String     @db.Uuid
   accessRole     AccessRole @relation("USER_X_ACCESS_ROLE", fields: [accessRoleId], references: [id], onDelete: Restrict)
@@ -45,6 +44,7 @@ model User {
   deletedTickets       DeletedEmittedTicket[] @relation("USER_X_DELETED_EMITTED_TICKET")
   refundedWithdrawals  WithdrawalRequest[]    @relation("USER_X_REFUNDED_WITHDRAWAL")
   organizerContacts    OrganizerContact[]     @relation("USER_X_ORGANIZER_CONTACT")
+  links                UserLink[]             @relation("USER_X_USER_LINK")
   authorizedEvents     Event[]                @relation("EVENT_X_USER")
   eventListOrders      UserEventListOrder[]   @relation("USER_X_EVENT_LIST_ORDER")
   eventsOrganized      EventXOrganizer[]      @relation("ORGANIZER_X_EVENT")
@@ -603,6 +603,28 @@ model OrganizerContact {
   @@index([emittedTicketId], map: "organizerContact_emittedTicketId_idx")
   @@index([eventId], map: "organizerContact_eventId_idx")
   @@map("organizerContact")
+}
+
+/// Enlace del usuario (hasta 5, el tope lo pone la app) que aparece en su
+/// barra de arriba con el ícono del sitio.
+model UserLink {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId        String    @db.Uuid
+  user          User      @relation("USER_X_USER_LINK", fields: [userId], references: [id], onDelete: Cascade)
+  url           String
+  /// Nombre que puso el usuario; si no hay, se muestra title o el dominio.
+  label         String?
+  /// <title> de la página, leído al guardar.
+  title         String?
+  /// Ícono del sitio como data URL, leído al guardar.
+  icon          String?
+  /// Cuándo se buscó el ícono por última vez (null: todavía no se buscó).
+  iconCheckedAt DateTime? @db.Timestamptz
+  position      Int       @default(0)
+  createdAt     DateTime  @default(dbgenerated("CURRENT_TIMESTAMP")) @db.Timestamptz
+
+  @@index([userId, position], map: "userLink_userId_position_idx")
+  @@map("userLink")
 }
 
 model EventCategory {

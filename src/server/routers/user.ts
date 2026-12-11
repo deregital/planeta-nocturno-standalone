@@ -7,12 +7,17 @@ import { z } from 'zod';
 import type { Db } from '@/drizzle';
 
 import { tag as tagTable, user as userTable, userXTag } from '@/drizzle/schema';
-import { resetPasswordSchema, userSchema } from '@/server/schemas/user';
+import {
+  resetPasswordSchema,
+  userLinksUpdateSchema,
+  userSchema,
+} from '@/server/schemas/user';
 import { genderSchema } from '@/server/schemas/utils';
 import {
   generateWelcomeEmail,
   sendMailWithoutAttachments,
 } from '@/server/services/mail';
+import { getUserLinks, replaceUserLinks } from '@/server/services/userLinks';
 import { SYSTEM_ACCESS_ROLE_IDS } from '@/lib/rbac/permissions';
 import {
   getRoleIdsWithPermission,
@@ -29,7 +34,6 @@ import {
   forbidden,
   permissionProcedure,
   protectedProcedure,
-  publicProcedure,
   router,
 } from '@/server/trpc';
 import { type Tag, type User } from '@/server/types';
@@ -128,20 +132,10 @@ export const userRouter = router({
       }
       return user;
     }),
-  getUnsensitiveInfoById: publicProcedure
-    .input(z.string())
-    .query(async ({ ctx, input }) => {
-      const user = await ctx.db.query.user.findFirst({
-        where: eq(userTable.id, input),
-        columns: {
-          googleDriveUrl: true,
-        },
-      });
-
-      if (!user) return null;
-
-      return user;
-    }),
+  /** Los enlaces propios, para la barra de arriba. */
+  myLinks: protectedProcedure.query(({ ctx }) =>
+    getUserLinks(ctx.db, ctx.session.user.id),
+  ),
   create: protectedProcedure
     .input(userSchema)
     .mutation(async ({ ctx, input }) => {
@@ -230,7 +224,6 @@ export const userRouter = router({
         chiefOrganizerId: true,
         accessRoleId: true,
         mercadopago: true,
-        googleDriveUrl: true,
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -254,22 +247,17 @@ export const userRouter = router({
       return user;
     }),
   updateOwnLinks: permissionProcedure('profile:update')
-    .input(
-      userSchema.pick({
-        mercadopago: true,
-        googleDriveUrl: true,
-      }),
-    )
+    .input(userLinksUpdateSchema)
     .mutation(async ({ ctx, input }) => {
-      await ctx.db
-        .update(userTable)
-        .set({
-          mercadopago: input.mercadopago ?? null,
-          googleDriveUrl: input.googleDriveUrl ?? null,
-        })
-        .where(eq(userTable.id, ctx.session.user.id));
-
+      await saveLinks(ctx.db, ctx.session.user.id, input);
       revalidatePath('/profile');
+    }),
+  /** Los enlaces de otro usuario, desde su ficha de organizador. */
+  updateLinks: permissionProcedure('organizers:update')
+    .input(userLinksUpdateSchema.extend({ id: z.uuid() }))
+    .mutation(async ({ ctx, input: { id, ...input } }) => {
+      await assertCanManageUser(ctx, id, 'update');
+      await saveLinks(ctx.db, id, input);
     }),
   partialUpdate: protectedProcedure
     .input(
@@ -598,6 +586,19 @@ export const userRouter = router({
     return organizers;
   }),
 });
+
+/** Guarda el alias (campo fijo) y reemplaza los enlaces del usuario. */
+async function saveLinks(
+  db: Db,
+  userId: string,
+  input: z.infer<typeof userLinksUpdateSchema>,
+) {
+  await db
+    .update(userTable)
+    .set({ mercadopago: input.mercadopago?.trim() || null })
+    .where(eq(userTable.id, userId));
+  await replaceUserLinks(db, userId, input.links);
+}
 
 async function assertUniqueUser(
   database: Db,

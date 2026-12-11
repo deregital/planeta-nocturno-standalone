@@ -9,8 +9,8 @@ import { useEffect, useState } from 'react';
 
 import { useNavRoutes } from '@/components/admin/SideBar';
 import SideBarTile from '@/components/admin/SideBarTile';
+import UserLinkButton from '@/components/admin/organizer/UserLinkButton';
 import InstanceLogo from '@/components/header/InstanceLogo';
-import GoogleDrive from '@/components/icons/GoogleDrive';
 import { Button } from '@/components/ui/button';
 import {
   Sheet,
@@ -43,10 +43,9 @@ export default function TopBar({
   const { roleName } = usePermissions();
   const roleLabel =
     roleName ?? (auth ? roleTranslation[auth.user.role] : undefined);
-  const { data: user } = trpc.user.getUnsensitiveInfoById.useQuery(
-    auth?.user.id as string,
-    { enabled: !!auth?.user.id },
-  );
+  const { data: links = [] } = trpc.user.myLinks.useQuery(undefined, {
+    enabled: !!auth?.user.id,
+  });
 
   usePostHogIdentify(
     auth
@@ -77,17 +76,9 @@ export default function TopBar({
         <>
           <div className='hidden md:flex flex-row gap-16 items-center text-white'>
             <div className='flex flex-row gap-4 items-center'>
-              {user?.googleDriveUrl && (
-                <a
-                  href={user.googleDriveUrl}
-                  target='_blank'
-                  rel='noopener noreferrer'
-                  aria-label='Google Drive'
-                  className='bg-white hover:bg-gray-200 w-8 h-8 inline-flex items-center justify-center border border-black rounded-sm transition'
-                >
-                  <GoogleDrive />
-                </a>
-              )}
+              {links.map((link) => (
+                <UserLinkButton key={link.id} link={link} />
+              ))}
               <span className='text-brand'>
                 {auth.user.fullName} ({roleLabel})
               </span>
@@ -128,16 +119,12 @@ export default function TopBar({
                         <InstanceLogo size='sm' />
                       </div>
                     </SheetTitle>
-                    {user?.googleDriveUrl && (
-                      <a
-                        href={user.googleDriveUrl}
-                        target='_blank'
-                        rel='noopener noreferrer'
-                        aria-label='Google Drive'
-                        className='bg-white hover:bg-gray-200 w-8 h-8 inline-flex items-center justify-center border border-black rounded-sm transition mx-2'
-                      >
-                        <GoogleDrive />
-                      </a>
+                    {links.length > 0 && (
+                      <div className='flex flex-wrap gap-2 px-4 pb-2'>
+                        {links.map((link) => (
+                          <UserLinkButton key={link.id} link={link} />
+                        ))}
+                      </div>
                     )}
                     <span className='w-full px-4 pb-2 break-words text-brand'>
                       {auth.user.fullName} ({roleLabel})

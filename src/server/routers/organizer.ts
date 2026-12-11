@@ -18,6 +18,7 @@ import {
   sumNightMetrics,
 } from '@/server/services/nightMetrics';
 import { permissionProcedure, router } from '@/server/trpc';
+import { getUserLinks } from '@/server/services/userLinks';
 import { endOfDayUTC } from '@/server/utils/utils';
 
 export const organizerRouter = router({
@@ -178,7 +179,6 @@ export const organizerRouter = router({
           instagram: true,
           role: true,
           mercadopago: true,
-          googleDriveUrl: true,
         },
         with: { accessRole: { columns: { name: true } } },
       });
@@ -225,7 +225,10 @@ export const organizerRouter = router({
           endingDate: e.endingDate,
           location: e.location,
         })),
-        organizer,
+        organizer: {
+          ...organizer,
+          links: await getUserLinks(ctx.db, organizerId),
+        },
       };
     }),
   getStatsById: permissionProcedure('organizers:statistics')
