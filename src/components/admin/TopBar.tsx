@@ -70,16 +70,23 @@ export default function TopBar({
   };
 
   return (
-    <div className='w-full h-16 flex items-center justify-between gap-4 px-8 bg-accent-dark'>
-      <InstanceLogo size='sm' />
+    <div className='w-full h-16 flex items-center justify-between gap-4 px-4 md:px-8 bg-accent-dark'>
+      {/* El nombre de la productora se queda con el espacio que sobra y se
+          corta con "…"; lo de la derecha no se aplasta ni se sale de la barra. */}
+      <div className='flex min-w-0 flex-1'>
+        <InstanceLogo size='sm' />
+      </div>
       {auth && (
         <>
-          <div className='hidden md:flex flex-row gap-16 items-center text-white'>
+          <div className='hidden md:flex shrink-0 flex-row gap-6 lg:gap-16 items-center text-white'>
             <div className='flex flex-row gap-4 items-center'>
               {links.map((link) => (
                 <UserLinkButton key={link.id} link={link} />
               ))}
-              <span className='text-brand'>
+              <span
+                className='max-w-48 truncate text-brand lg:max-w-64'
+                title={`${auth.user.fullName} (${roleLabel})`}
+              >
                 {auth.user.fullName} ({roleLabel})
               </span>
             </div>
@@ -98,7 +105,7 @@ export default function TopBar({
               </Button>
             </div>
           </div>
-          <div className='flex md:hidden'>
+          <div className='flex shrink-0 md:hidden'>
             {auth ? (
               <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
                 <SheetTrigger

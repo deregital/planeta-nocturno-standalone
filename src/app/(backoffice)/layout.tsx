@@ -28,8 +28,11 @@ export default async function AdminLayout({
         permissions={access?.permissions ?? []}
         navFlags={navFlags}
       >
+        {/* minmax(0,1fr): sin esto la columna toma el ancho del nombre de la
+            productora sin cortar (el truncate no deja cortar línea) y el
+            celular achica toda la página para que entre. */}
         <div
-          className='grid grid-rows-[auto_1fr] min-h-screen h-full'
+          className='grid grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr] min-h-screen h-full'
           style={
             {
               // Lo justo para "Arrepentimientos" en negrita en una línea.
