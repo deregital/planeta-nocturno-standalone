@@ -108,8 +108,7 @@ export function SeasonNightsChart({
           cursor={{ fill: 'rgba(0,0,0,0.04)' }}
           content={({ active, payload }) => {
             const point = payload?.[0]?.payload as
-              | (typeof data)[number]
-              | undefined;
+              (typeof data)[number] | undefined;
             if (!active || !point) return null;
             const { night } = point;
             return (
@@ -261,8 +260,7 @@ export function SeasonAnticipationChart({ nights }: { nights: SeasonNight[] }) {
             cursor={{ fill: 'rgba(0,0,0,0.04)' }}
             content={({ active, payload }) => {
               const point = payload?.[0]?.payload as
-                | (typeof data)[number]
-                | undefined;
+                (typeof data)[number] | undefined;
               if (!active || !point) return null;
               return (
                 <div className='rounded-md border border-stroke/20 bg-white px-3 py-2 text-xs shadow-md'>

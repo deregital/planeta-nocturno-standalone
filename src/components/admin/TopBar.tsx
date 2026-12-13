@@ -9,8 +9,8 @@ import { useEffect, useState } from 'react';
 
 import { useNavRoutes } from '@/components/admin/SideBar';
 import SideBarTile from '@/components/admin/SideBarTile';
+import UserLinkButton from '@/components/admin/organizer/UserLinkButton';
 import InstanceLogo from '@/components/header/InstanceLogo';
-import GoogleDrive from '@/components/icons/GoogleDrive';
 import { Button } from '@/components/ui/button';
 import {
   Sheet,
@@ -43,10 +43,9 @@ export default function TopBar({
   const { roleName } = usePermissions();
   const roleLabel =
     roleName ?? (auth ? roleTranslation[auth.user.role] : undefined);
-  const { data: user } = trpc.user.getUnsensitiveInfoById.useQuery(
-    auth?.user.id as string,
-    { enabled: !!auth?.user.id },
-  );
+  const { data: links = [] } = trpc.user.myLinks.useQuery(undefined, {
+    enabled: !!auth?.user.id,
+  });
 
   usePostHogIdentify(
     auth
@@ -71,24 +70,23 @@ export default function TopBar({
   };
 
   return (
-    <div className='w-full h-16 flex items-center justify-between gap-4 px-8 bg-accent-dark'>
-      <InstanceLogo size='sm' />
+    <div className='w-full h-16 flex items-center justify-between gap-4 px-4 md:px-8 bg-accent-dark'>
+      {/* El nombre de la productora se queda con el espacio que sobra y se
+          corta con "…"; lo de la derecha no se aplasta ni se sale de la barra. */}
+      <div className='flex min-w-0 flex-1'>
+        <InstanceLogo size='sm' />
+      </div>
       {auth && (
         <>
-          <div className='hidden md:flex flex-row gap-16 items-center text-white'>
+          <div className='hidden md:flex shrink-0 flex-row gap-6 lg:gap-16 items-center text-white'>
             <div className='flex flex-row gap-4 items-center'>
-              {user?.googleDriveUrl && (
-                <a
-                  href={user.googleDriveUrl}
-                  target='_blank'
-                  rel='noopener noreferrer'
-                  aria-label='Google Drive'
-                  className='bg-white hover:bg-gray-200 w-8 h-8 inline-flex items-center justify-center border border-black rounded-sm transition'
-                >
-                  <GoogleDrive />
-                </a>
-              )}
-              <span className='text-brand'>
+              {links.map((link) => (
+                <UserLinkButton key={link.id} link={link} />
+              ))}
+              <span
+                className='max-w-48 truncate text-brand lg:max-w-64'
+                title={`${auth.user.fullName} (${roleLabel})`}
+              >
                 {auth.user.fullName} ({roleLabel})
               </span>
             </div>
@@ -107,7 +105,7 @@ export default function TopBar({
               </Button>
             </div>
           </div>
-          <div className='flex md:hidden'>
+          <div className='flex shrink-0 md:hidden'>
             {auth ? (
               <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
                 <SheetTrigger
@@ -128,16 +126,12 @@ export default function TopBar({
                         <InstanceLogo size='sm' />
                       </div>
                     </SheetTitle>
-                    {user?.googleDriveUrl && (
-                      <a
-                        href={user.googleDriveUrl}
-                        target='_blank'
-                        rel='noopener noreferrer'
-                        aria-label='Google Drive'
-                        className='bg-white hover:bg-gray-200 w-8 h-8 inline-flex items-center justify-center border border-black rounded-sm transition mx-2'
-                      >
-                        <GoogleDrive />
-                      </a>
+                    {links.length > 0 && (
+                      <div className='flex flex-wrap gap-2 px-4 pb-2'>
+                        {links.map((link) => (
+                          <UserLinkButton key={link.id} link={link} />
+                        ))}
+                      </div>
                     )}
                     <span className='w-full px-4 pb-2 break-words text-brand'>
                       {auth.user.fullName} ({roleLabel})

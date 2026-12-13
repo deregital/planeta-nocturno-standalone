@@ -33,8 +33,8 @@ import {
 import {
   generateTaloPaymentEmail,
   generateTaloUnderpaidEmail,
-  sendMailWithoutAttachments,
-} from '@/server/services/mail';
+} from '@/server/emails/messages';
+import { sendEmail } from '@/server/services/mail';
 import {
   calculateAndSaveTotalAmount,
   expiredGroupFitsQuota,
@@ -345,10 +345,10 @@ export const taloProvider: PaymentProvider = {
       .where(eq(ticketGroup.id, ticketGroupId));
 
     if (buyer?.mail) {
-      const mail = await sendMailWithoutAttachments(ctx.instance, {
+      const mail = await sendEmail(ctx.instance, {
         to: buyer.mail,
-        subject: `Completá el pago de tus entradas para ${group.event.name}`,
-        html: generateTaloPaymentEmail(ctx.instance, {
+        subject: `Completá el pago de tus tickets para ${group.event.name}`,
+        email: generateTaloPaymentEmail(ctx.instance, {
           eventName: group.event.name,
           totalAmount: formatCurrency(amount),
           cvu: details.cvu,
@@ -525,14 +525,15 @@ export const taloProvider: PaymentProvider = {
       // El comprador se entera de cuánto falta cada vez que transfiere.
       const buyerMail = group.emittedTickets[0]?.mail;
       if (received > previous && buyerMail) {
-        const mail = await sendMailWithoutAttachments(ctx.instance, {
+        const mail = await sendEmail(ctx.instance, {
           to: buyerMail,
           subject: `Te falta completar el pago de ${group.event.name}`,
-          html: generateTaloUnderpaidEmail({
+          email: generateTaloUnderpaidEmail(ctx.instance, {
             eventName: group.event.name,
             received: formatCurrency(received),
             missing: formatCurrency(details.amount - received),
             cvu: details.cvu,
+            alias: details.alias,
             expiresAt: details.expiresAt ? formatTime(details.expiresAt) : null,
             paymentPageUrl: `${ctx.instance.publicUrl}/tickets/${ticketGroupId}`,
           }),

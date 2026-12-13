@@ -7,10 +7,8 @@ import type { Db } from '@/drizzle';
 import { ticketGroup } from '@/drizzle/schema';
 import { formatCurrency } from '@/lib/utils';
 import { logger } from '@/server/observability/logger';
-import {
-  generateTransferPaymentEmail,
-  sendMailWithoutAttachments,
-} from '@/server/services/mail';
+import { generateTransferPaymentEmail } from '@/server/emails/messages';
+import { sendEmail } from '@/server/services/mail';
 import { calculateAndSaveTotalAmount } from '@/server/services/ticketGroup';
 
 /**
@@ -46,10 +44,10 @@ export async function startTransferPayment(
     throw new Error('ticketGroup sin tickets emitidos');
   }
 
-  const mail = await sendMailWithoutAttachments(instance, {
+  const mail = await sendEmail(instance, {
     to: buyerEmail,
-    subject: `Completá el pago de tus entradas para ${group.event.name}`,
-    html: generateTransferPaymentEmail(instance, {
+    subject: `Completá el pago de tus tickets para ${group.event.name}`,
+    email: generateTransferPaymentEmail(instance, {
       eventName: group.event.name,
       totalAmount: formatCurrency(totalAmount),
       transferAlias,

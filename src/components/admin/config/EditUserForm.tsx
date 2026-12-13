@@ -24,6 +24,7 @@ export function EditUserForm({ user }: { user: User }) {
       name: user.name,
       email: user.email,
       role: user.role,
+      accessRoleId: user.accessRoleId,
       birthDate: user.birthDate,
       dni: user.dni,
       gender: user.gender,

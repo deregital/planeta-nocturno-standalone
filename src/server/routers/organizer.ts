@@ -1,5 +1,5 @@
 import { TRPCError } from '@trpc/server';
-import { and, asc, desc, eq, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 
 import {
@@ -21,6 +21,7 @@ import {
   sumNightMetrics,
 } from '@/server/services/nightMetrics';
 import { permissionProcedure, router } from '@/server/trpc';
+import { getUserLinks } from '@/server/services/userLinks';
 
 /**
  * Lo de un organizador (o de su equipo) en un rango: `sold`, las entradas
@@ -57,15 +58,16 @@ export const organizerRouter = router({
       (relation) => relation.event && !relation.event.isDeleted,
     );
   }),
-  getMyCodesNotUsed: permissionProcedure('organizer:invitation_codes')
+  // Incluye los ya usados: el organizador ve quién terminó sacando el ticket.
+  getMyCodes: permissionProcedure('organizer:invitation_codes')
     .input(eventSchema.shape.id)
     .query(async ({ ctx, input }) => {
       const codes = await ctx.db.query.ticketXorganizer.findMany({
         where: and(
           eq(ticketXorganizer.organizerId, ctx.session.user.id),
-          isNull(ticketXorganizer.ticketId),
           eq(ticketXorganizer.eventId, input),
         ),
+        with: { emittedTicket: { columns: { fullName: true } } },
         orderBy: asc(ticketXorganizer.shortId),
       });
       return codes.map((row) => ({
@@ -75,6 +77,7 @@ export const organizerRouter = router({
         shared: row.shared,
         sharedWith: row.sharedWith,
         createdAt: row.createdAt,
+        usedBy: row.ticketId ? (row.emittedTicket?.fullName ?? '') : null,
       }));
     }),
   // Quién de su gente entró a la noche: el organizador ve sus entradas; el
@@ -160,6 +163,35 @@ export const organizerRouter = router({
 
       return updated[0];
     }),
+  // Compartir varios de una vez. Devuelve sólo los que siguen siendo suyos:
+  // el resto lo redistribuyeron o ya se usó mientras tenía la lista abierta.
+  setCodesShared: permissionProcedure('organizer:invitation_codes')
+    .input(
+      z.object({
+        eventId: eventSchema.shape.id,
+        codes: z.array(z.string().min(1)).min(1).max(500),
+        sharedWith: z.string().trim().max(200).optional(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const values: { shared: boolean; sharedWith?: string } = { shared: true };
+      if (input.sharedWith) values.sharedWith = input.sharedWith;
+      return ctx.db
+        .update(ticketXorganizer)
+        .set(values)
+        .where(
+          and(
+            eq(ticketXorganizer.eventId, input.eventId),
+            inArray(ticketXorganizer.code, input.codes),
+            eq(ticketXorganizer.organizerId, ctx.session.user.id),
+            isNull(ticketXorganizer.ticketId),
+          ),
+        )
+        .returning({
+          code: ticketXorganizer.code,
+          sharedWith: ticketXorganizer.sharedWith,
+        });
+    }),
   getMyCode: permissionProcedure('organizer:act').query(async ({ ctx }) => {
     const code = await ctx.db.query.user.findFirst({
       where: eq(user.id, ctx.session.user.id),
@@ -185,7 +217,6 @@ export const organizerRouter = router({
           instagram: true,
           role: true,
           mercadopago: true,
-          googleDriveUrl: true,
         },
         with: { accessRole: { columns: { name: true } } },
       });
@@ -232,7 +263,10 @@ export const organizerRouter = router({
           endingDate: e.endingDate,
           location: e.location,
         })),
-        organizer,
+        organizer: {
+          ...organizer,
+          links: await getUserLinks(ctx.db, organizerId),
+        },
       };
     }),
   getStatsById: permissionProcedure('organizers:statistics')

@@ -8,8 +8,8 @@ import { transferAliasSchema } from '@/server/schemas/payment-settings';
 import {
   generateMercadoPagoUnlinkedEmail,
   generateMercadoPagoUnlinkRequestEmail,
-  sendMailWithoutAttachments,
-} from '@/server/services/mail';
+} from '@/server/emails/messages';
+import { sendEmail } from '@/server/services/mail';
 import { hasMercadoPagoCredentials } from '@/server/services/mercadoPagoCredentials';
 import {
   confirmUnlink,
@@ -127,10 +127,10 @@ export const mercadoPagoRouter = router({
         createUnlinkToken(ctx.instance, ctx.session.user.id),
       );
 
-      const mail = await sendMailWithoutAttachments(ctx.instance, {
+      const mail = await sendEmail(ctx.instance, {
         to: requester.email,
         subject: 'Confirmá la desvinculación de Mercado Pago',
-        html: generateMercadoPagoUnlinkRequestEmail(
+        email: generateMercadoPagoUnlinkRequestEmail(
           ctx.instance,
           link.toString(),
           UNLINK_REQUEST_TTL_MINUTES,
@@ -187,10 +187,10 @@ export const mercadoPagoRouter = router({
         columns: { email: true },
       });
       if (requester) {
-        const mail = await sendMailWithoutAttachments(ctx.instance, {
+        const mail = await sendEmail(ctx.instance, {
           to: requester.email,
           subject: 'Mercado Pago fue desvinculado',
-          html: generateMercadoPagoUnlinkedEmail(
+          email: generateMercadoPagoUnlinkedEmail(
             ctx.instance,
             result.pending,
             await getTransferAlias(ctx.db),

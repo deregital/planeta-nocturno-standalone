@@ -58,8 +58,11 @@ export function PaymentMethodPicker({
     <fieldset
       className='mt-8 flex min-w-0 flex-col'
       onChange={(event) => {
-        const target = event.target as HTMLInputElement;
-        if (target.name === 'paymentMethod') {
+        const target = event.target;
+        if (
+          target instanceof HTMLInputElement &&
+          target.name === 'paymentMethod'
+        ) {
           setSelected(target.value as typeof initial);
         }
       }}

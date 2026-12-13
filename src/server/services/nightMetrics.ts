@@ -111,8 +111,7 @@ const DEFAULT_STATEMENT_TIMEOUT_MS = 10_000;
  *   organizador ve las suyas; el jefe, las de su equipo).
  */
 export type NightMetricsScope =
-  | { kind: 'all' }
-  | { kind: 'invitedBy'; userIds: string[] };
+  { kind: 'all' } | { kind: 'invitedBy'; userIds: string[] };
 
 export type NightMetricsOptions = {
   /**
@@ -135,10 +134,7 @@ export type NightMetricsCount = { valid: number; entered: number };
  * - `noDates`: no tiene ninguna de las dos.
  */
 export type EntryWindowFallback =
-  | 'noEnd'
-  | 'endBeforeStart'
-  | 'noStart'
-  | 'noDates';
+  'noEnd' | 'endBeforeStart' | 'noStart' | 'noDates';
 
 export type NightMetrics = {
   event: {

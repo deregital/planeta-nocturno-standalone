@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { and, desc, eq, inArray, or, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, inArray, ne, or, sql, type SQL } from 'drizzle-orm';
 
 import { type Db } from '@/drizzle';
 
@@ -327,6 +327,7 @@ export async function listContacts(
   const rows = await db
     .select({
       id: organizerContact.id,
+      customId: organizerContact.customId,
       eventId: organizerContact.eventId,
       eventName: eventTable.name,
       source: organizerContact.source,
@@ -398,6 +399,70 @@ export async function updateContactNote(
     )
     .returning({ id: organizerContact.id });
   return updated.length > 0;
+}
+
+function isUniqueViolation(error: unknown) {
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && current; depth++) {
+    if (
+      typeof current === 'object' &&
+      'code' in current &&
+      current.code === '23505'
+    ) {
+      return true;
+    }
+    current =
+      typeof current === 'object' && 'cause' in current
+        ? current.cause
+        : undefined;
+  }
+  return false;
+}
+
+export type ContactCustomIdResult = 'updated' | 'not-found' | 'taken';
+
+/**
+ * Cambia el ID personalizable de un contacto propio (null lo borra). No se
+ * repite entre los contactos del mismo organizador; otro organizador puede
+ * usar el mismo.
+ */
+export async function updateContactCustomId(
+  db: Db,
+  organizerId: string,
+  contactId: string,
+  customId: string | null,
+): Promise<ContactCustomIdResult> {
+  if (customId) {
+    const [taken] = await db
+      .select({ id: organizerContact.id })
+      .from(organizerContact)
+      .where(
+        and(
+          eq(organizerContact.organizerId, organizerId),
+          eq(organizerContact.customId, customId),
+          ne(organizerContact.id, contactId),
+        ),
+      )
+      .limit(1);
+    if (taken) return 'taken';
+  }
+  try {
+    const updated = await db
+      .update(organizerContact)
+      .set({ customId, updatedAt: new Date().toISOString() })
+      .where(
+        and(
+          eq(organizerContact.id, contactId),
+          eq(organizerContact.organizerId, organizerId),
+        ),
+      )
+      .returning({ id: organizerContact.id });
+    return updated.length > 0 ? 'updated' : 'not-found';
+  } catch (error) {
+    // Lo tomó otro contacto entre la consulta y el cambio.
+    if (isUniqueViolation(error)) return 'taken';
+    throw error;
+  }
 }
 
 /**

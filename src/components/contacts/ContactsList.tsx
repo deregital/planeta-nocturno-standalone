@@ -14,10 +14,10 @@ import {
 import { useSession } from 'next-auth/react';
 import { type Route } from 'next';
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
-import { formatScanTime } from '@/components/contacts/ContactScanCard';
+import { formatScanDate } from '@/components/contacts/ContactScanCard';
 import { ContactsStatusBar } from '@/components/contacts/ContactsStatusBar';
 import { MyContactQrDialog } from '@/components/contacts/MyContactQrDialog';
 import {
@@ -45,7 +45,10 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { CONTACT_NOTE_MAX_LENGTH } from '@/lib/contacts/contact-scan';
+import {
+  CONTACT_CUSTOM_ID_MAX_LENGTH,
+  CONTACT_NOTE_MAX_LENGTH,
+} from '@/lib/contacts/contact-scan';
 import { type ContactCardData } from '@/lib/contacts/vcard';
 import { type RouterOutputs } from '@/server/routers/app';
 import { trpc } from '@/server/trpc/client';
@@ -118,11 +121,33 @@ function SortableHeader({
 const ACTIONS_COLUMN_ID = 'actions';
 const EXPORT_EXCLUDED = [ACTIONS_COLUMN_ID];
 
+/** Los IDs son números: "9" va antes que "10"; sin ID, al final. */
+function compareCustomIds(a: string | null, b: string | null) {
+  if (a === b) return 0;
+  if (a === null) return 1;
+  if (b === null) return -1;
+  return a.length - b.length || a.localeCompare(b);
+}
+
 function contactColumns(
   onEditNote: (contact: Contact) => void,
   onDelete: (contact: Contact) => void,
+  onSaveCustomId: (contact: Contact, customId: string) => Promise<void>,
 ): StrictColumnDef<Contact>[] {
   return [
+    {
+      accessorKey: 'customId',
+      header: ({ column }) => <SortableHeader label='ID' column={column} />,
+      cell: ({ row }) => (
+        <ContactCustomIdCell contact={row.original} onSave={onSaveCustomId} />
+      ),
+      meta: {
+        exportValue: (row) => row.original.customId ?? '',
+        exportHeader: 'ID',
+      },
+      sortingFn: (a, b) =>
+        compareCustomIds(a.original.customId, b.original.customId),
+    },
     {
       accessorKey: 'fullName',
       header: ({ column }) => <SortableHeader label='Nombre' column={column} />,
@@ -240,10 +265,10 @@ function contactColumns(
         <SortableHeader label='Escaneado' column={column} />
       ),
       cell: ({ row }) => (
-        <p className='p-2 text-sm'>{formatScanTime(row.original.scannedAt)}</p>
+        <p className='p-2 text-sm'>{formatScanDate(row.original.scannedAt)}</p>
       ),
       meta: {
-        exportValue: (row) => formatScanTime(row.original.scannedAt),
+        exportValue: (row) => formatScanDate(row.original.scannedAt),
         exportHeader: 'Escaneado',
       },
       sortingFn: (a, b) =>
@@ -336,12 +361,33 @@ export function ContactsList({ myCard }: { myCard: ContactCardData }) {
           (eventId === NO_EVENT
             ? !contact.eventId
             : contact.eventId === eventId)) &&
-        (!query || normalize(contact.fullName).includes(query)),
+        (!query ||
+          normalize(contact.fullName).includes(query) ||
+          contact.customId?.includes(query)),
     );
   }, [contacts, eventId, search]);
 
   const [deleting, setDeleting] = useState<Contact | null>(null);
-  const columns = useMemo(() => contactColumns(setEditing, setDeleting), []);
+  const columns = useMemo(
+    () =>
+      contactColumns(setEditing, setDeleting, async (contact, customId) => {
+        // Necesita señal: el servidor es el que sabe si el ID ya está usado.
+        const saved = await withTimeout((signal) =>
+          utils.client.contacts.updateCustomId.mutate(
+            { id: contact.id, customId },
+            { signal },
+          ),
+        );
+        utils.contacts.list.setData(undefined, (prev) =>
+          prev?.map((item) =>
+            item.id === contact.id
+              ? { ...item, customId: saved.customId }
+              : item,
+          ),
+        );
+      }),
+    [utils],
+  );
 
   async function deleteContact(contact: Contact) {
     try {
@@ -434,12 +480,12 @@ export function ContactsList({ myCard }: { myCard: ContactCardData }) {
 
       <div className='flex flex-col gap-4 px-4 md:flex-row md:items-end'>
         <div className='w-full md:w-80'>
-          <p className='text-sm text-accent'>Filtrar por nombre</p>
+          <p className='text-sm text-accent'>Filtrar por nombre o ID</p>
           <Input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder='Nombre...'
-            aria-label='Filtrar por nombre'
+            placeholder='Nombre o ID...'
+            aria-label='Filtrar por nombre o ID'
           />
         </div>
         <div className='w-full min-w-0 md:w-72'>
@@ -520,6 +566,120 @@ export function ContactsList({ myCard }: { myCard: ContactCardData }) {
         onSave={saveNote}
       />
     </div>
+  );
+}
+
+/**
+ * ID personalizable editable en la celda, como el de las plataformas en el
+ * control admin: Enter o salir del campo guarda, Escape descarta.
+ */
+function ContactCustomIdCell({
+  contact,
+  onSave,
+}: {
+  contact: Contact;
+  onSave: (contact: Contact, customId: string) => Promise<void>;
+}) {
+  const savedValue = contact.customId ?? '';
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const skipSubmitRef = useRef(false);
+  // Enter guarda y deshabilita el campo, que pierde el foco y volvería a guardar.
+  const inFlightRef = useRef(false);
+
+  async function save(value: string) {
+    if (inFlightRef.current) return;
+    if (value === savedValue) {
+      setEditing(false);
+      setError(null);
+      return;
+    }
+    inFlightRef.current = true;
+    setSaving(true);
+    try {
+      await onSave(contact, value);
+      setEditing(false);
+      setError(null);
+    } catch (cause) {
+      setError(
+        isNetworkError(cause)
+          ? 'Necesitás señal para cambiar el ID.'
+          : cause instanceof Error
+            ? cause.message
+            : 'No se pudo guardar',
+      );
+    } finally {
+      inFlightRef.current = false;
+      setSaving(false);
+    }
+  }
+
+  if (!editing) {
+    return (
+      <div className='flex min-w-0 items-center gap-1 p-2'>
+        <span className='text-sm font-medium'>{contact.customId ?? '-'}</span>
+        <Button
+          variant='ghost'
+          size='icon'
+          className='size-7 shrink-0 text-gray-400 hover:text-accent'
+          aria-label={`Editar el ID de ${contact.fullName}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            setEditing(true);
+          }}
+        >
+          <Pencil className='size-3.5' />
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <form
+      className='min-w-0 p-2'
+      onClick={(event) => event.stopPropagation()}
+      onSubmit={(event) => {
+        event.preventDefault();
+        const input = event.currentTarget.elements.namedItem('customId');
+        if (input instanceof HTMLInputElement) void save(input.value.trim());
+      }}
+    >
+      <Input
+        autoFocus
+        name='customId'
+        defaultValue={savedValue}
+        inputMode='numeric'
+        pattern='[0-9]*'
+        maxLength={CONTACT_CUSTOM_ID_MAX_LENGTH}
+        disabled={saving}
+        placeholder='-'
+        className='h-8 w-24 font-medium'
+        aria-label={`ID de ${contact.fullName}`}
+        aria-invalid={Boolean(error)}
+        onFocus={(event) => event.currentTarget.select()}
+        onBlur={(event) => {
+          if (skipSubmitRef.current) {
+            skipSubmitRef.current = false;
+            setEditing(false);
+            setError(null);
+            return;
+          }
+          event.currentTarget.form?.requestSubmit();
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            skipSubmitRef.current = true;
+            event.currentTarget.blur();
+          }
+        }}
+      />
+      {error && (
+        <p className='mt-1 w-24 text-xs font-medium break-words text-red-600'>
+          {error}
+        </p>
+      )}
+    </form>
   );
 }
 

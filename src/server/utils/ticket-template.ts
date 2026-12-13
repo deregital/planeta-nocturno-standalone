@@ -27,7 +27,7 @@ const DYNAMIC_FONT_SIZE = {
 
 export async function generateTicketTemplate(
   first_word: string,
-  fontBold: Buffer<ArrayBufferLike>,
+  fontBold: Uint8Array,
   showSlug: boolean = true,
   hue = 200,
   saturation = 100,

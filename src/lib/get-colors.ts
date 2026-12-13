@@ -35,7 +35,7 @@ export function getColors(hue: number, saturation: number) {
 }
 
 // Helper function to convert HSL to Hex
-function hslToHex(h: number, s: number, l: number): string {
+export function hslToHex(h: number, s: number, l: number): string {
   l /= 100;
   const a = (s * Math.min(l, 1 - l)) / 100;
   const f = (n: number) => {

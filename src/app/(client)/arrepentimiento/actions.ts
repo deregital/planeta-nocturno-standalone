@@ -21,8 +21,8 @@ import {
   generateWithdrawalLinkEmail,
   generateWithdrawalNoticeEmail,
   generateWithdrawalReceiptEmail,
-  sendMailWithoutAttachments,
-} from '@/server/services/mail';
+} from '@/server/emails/messages';
+import { sendEmail } from '@/server/services/mail';
 import {
   confirmWithdrawal,
   createWithdrawalToken,
@@ -125,10 +125,10 @@ export async function requestWithdrawalLink(
         if (!(await hasWithdrawalMatches(db, access))) return;
         const token = createWithdrawalToken(access, instance.slug);
         const link = `${instance.publicUrl}${WITHDRAWAL_PATH}/abrir?t=${token}`;
-        const result = await sendMailWithoutAttachments(instance, {
+        const result = await sendEmail(instance, {
           to: access.mail,
           subject: `Tu link para arrepentirte de una compra en ${instance.name}`,
-          html: generateWithdrawalLinkEmail(
+          email: generateWithdrawalLinkEmail(
             instance,
             link,
             WITHDRAWAL_LINK_TTL_HOURS,
@@ -221,20 +221,22 @@ export async function confirmWithdrawalAction(
         kind: 'receipt',
         to: access.mail,
         subject: `Arrepentimiento ${number}: recibimos tu pedido`,
-        html: generateWithdrawalReceiptEmail(
-          { ...instance, contactEmail },
-          {
-            number,
-            eventName: purchase.eventName,
-            ticketCount: purchase.ticketCount,
-            amount: formatCurrency(purchase.amount),
-            serviceFeeAmount:
-              purchase.serviceFeeAmount > 0
-                ? formatCurrency(purchase.serviceFeeAmount)
-                : null,
-            refundAccount: refundAccount.value,
-          },
-        ),
+        // Se arma recién al mandarlo, dentro del try.
+        email: () =>
+          generateWithdrawalReceiptEmail(
+            { ...instance, contactEmail },
+            {
+              number,
+              eventName: purchase.eventName,
+              ticketCount: purchase.ticketCount,
+              amount: formatCurrency(purchase.amount),
+              serviceFeeAmount:
+                purchase.serviceFeeAmount > 0
+                  ? formatCurrency(purchase.serviceFeeAmount)
+                  : null,
+              refundAccount: refundAccount.value,
+            },
+          ),
       },
       ...(contactEmail
         ? [
@@ -242,29 +244,30 @@ export async function confirmWithdrawalAction(
               kind: 'notice',
               to: contactEmail,
               subject: `Nuevo arrepentimiento ${number} · ${purchase.eventName}`,
-              html: generateWithdrawalNoticeEmail(instance, {
-                number,
-                eventName: purchase.eventName,
-                buyerName: purchase.buyerName,
-                buyerMail: normalizeWithdrawalMail(access.mail),
-                buyerDni: access.dni,
-                ticketCount: purchase.ticketCount,
-                amount: formatCurrency(purchase.amount),
-                paymentMethod: withdrawalPaymentMethodLabel(
-                  purchase.paymentMethod,
-                ),
-                refundAccount: refundAccount.value,
-              }),
+              email: () =>
+                generateWithdrawalNoticeEmail(instance, {
+                  number,
+                  eventName: purchase.eventName,
+                  buyerName: purchase.buyerName,
+                  buyerMail: normalizeWithdrawalMail(access.mail),
+                  buyerDni: access.dni,
+                  ticketCount: purchase.ticketCount,
+                  amount: formatCurrency(purchase.amount),
+                  paymentMethod: withdrawalPaymentMethodLabel(
+                    purchase.paymentMethod,
+                  ),
+                  refundAccount: refundAccount.value,
+                }),
             },
           ]
         : []),
     ];
     for (const mail of mails) {
       try {
-        const sent = await sendMailWithoutAttachments(instance, {
+        const sent = await sendEmail(instance, {
           to: mail.to,
           subject: mail.subject,
-          html: mail.html,
+          email: mail.email(),
         });
         if (sent.error) throw sent.error;
       } catch (error) {

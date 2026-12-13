@@ -29,10 +29,7 @@ import {
   createManyTicketSchema,
   invitedBySchema,
 } from '@/server/schemas/emitted-tickets';
-import {
-  generateTicketEmailBody,
-  sendMailService,
-} from '@/server/services/mail';
+import { sendTicketGroupMails } from '@/server/emails/tickets';
 import { sendNotificationService } from '@/server/services/notification';
 import { EVENT_BLOCKED_MESSAGE } from '@/server/services/eventBlock';
 import {
@@ -386,28 +383,13 @@ export const handlePurchase = async (
       // Directo al servicio: el procedure público pide el DNI del titular.
       const pdfs = await generateTicketGroupPdfs(db, instance, ticketGroupId);
 
-      // Enviar emails de forma secuencial para evitar rate limits
       try {
-        // Enviar un solo mail con todas las entradas si extraTicketData = false
-        if (!group.event.extraTicketData) {
-          await sendMailService(instance, {
-            eventName: group.event.name,
-            receiver: entradas[0].mail,
-            subject: `¡Llegaron tus tickets para ${group.event.name}!`,
-            body: generateTicketEmailBody(instance, group.event.name),
-            attatchments: pdfs.map((pdf) => pdf.pdf.blob),
-          });
-        } else {
-          for (const pdf of pdfs) {
-            await sendMailService(instance, {
-              eventName: group.event.name,
-              receiver: pdf.ticket.mail,
-              subject: `¡Llegaron tus tickets para ${group.event.name}!`,
-              body: generateTicketEmailBody(instance, group.event.name),
-              attatchments: [pdf.pdf.blob],
-            });
-          }
-        }
+        // Sin datos por ticket, todo va en un solo mail al comprador; con datos,
+        // cada persona recibe los suyos.
+        await sendTicketGroupMails(instance, pdfs, {
+          subject: `¡Llegaron tus tickets para ${group.event.name}!`,
+          to: group.event.extraTicketData ? undefined : entradas[0].mail,
+        });
       } catch (error) {
         logger.error('Unable to send free checkout emails', {
           ticketGroupId,
