@@ -1,10 +1,10 @@
 'use client';
 
 import { type StrictColumnDef } from '@tanstack/react-table';
-import { format, subMonths } from 'date-fns';
+import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { Loader } from 'lucide-react';
-import { parseAsIsoDate, useQueryState } from 'nuqs';
+import { createParser, useQueryState } from 'nuqs';
 import { useMemo } from 'react';
 
 import { DateRangePicker } from '@/components/admin/DataRangePicker';
@@ -16,12 +16,85 @@ import BuyerLinks from '@/components/database/BuyerLinks';
 import { useCan } from '@/components/rbac/PermissionsProvider';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
+import {
+  dayKeyOfPicked,
+  isDayKey,
+  pickedDateOf,
+  subMonthsKey,
+  todayKey,
+} from '@/lib/night-range';
+import { formatCount, formatMoney, formatPercent } from '@/lib/night-stats';
 import { cn } from '@/lib/utils';
 import { type RouterOutputs } from '@/server/routers/app';
 import { trpc } from '@/server/trpc/client';
 
 type OrganizerInfo = RouterOutputs['organizer']['getInfoById'];
-type OrganizerStats = RouterOutputs['organizer']['getStatsById'];
+type OrganizerStats = RouterOutputs['organizer']['getStatsById']['own'];
+
+/**
+ * Un día del rango en la URL (YYYY-MM-DD), el mismo formato que antes: los
+ * enlaces viejos siguen andando.
+ */
+const parseAsDayKey = createParser({
+  parse: (value: string) => (isDayKey(value) ? value : null),
+  serialize: (value: string) => value,
+});
+
+function StatTile({
+  label,
+  value,
+  detail,
+}: {
+  label: string;
+  value: string;
+  detail?: string;
+}) {
+  return (
+    <FilledCard className='min-w-0 flex-col gap-1 bg-white p-3'>
+      <p className='text-sm text-muted-foreground'>{label}</p>
+      <p className='text-2xl font-bold tabular-nums break-words'>{value}</p>
+      {detail && (
+        <p className='text-xs text-muted-foreground break-words'>{detail}</p>
+      )}
+    </FilledCard>
+  );
+}
+
+/**
+ * Las cuentas de Estadísticas (nightMetrics) para un organizador o su equipo:
+ * vendidas e invitaciones aparte, asistencia entera (percentOf) y cobrado.
+ */
+function OrganizerStatsTiles({
+  title,
+  stats,
+}: {
+  title?: string;
+  stats: OrganizerStats;
+}) {
+  return (
+    <section className='flex flex-col gap-2'>
+      {title && <h3 className='text-lg font-semibold'>{title}</h3>}
+      <div className='grid grid-cols-2 gap-2'>
+        <StatTile
+          label='Vendidas'
+          value={formatCount(stats.sold)}
+          detail='Pagas o a cobrar'
+        />
+        <StatTile
+          label='Invitaciones'
+          value={formatCount(stats.invitations)}
+          detail='Sin cargo'
+        />
+        <StatTile
+          label='Asistencia'
+          value={formatPercent(stats.attendance)}
+          detail={`${formatCount(stats.entered)} de ${formatCount(stats.valid)} ingresaron`}
+        />
+        <StatTile label='Cobrado' value={formatMoney(stats.raised)} />
+      </div>
+    </section>
+  );
+}
 
 type RecentEvent = OrganizerInfo['recentEvents'][number];
 
@@ -73,16 +146,16 @@ const eventColumns: StrictColumnDef<RecentEvent>[] = [
 ];
 
 export default function Client({ organizerId }: { organizerId: string }) {
-  const today = useMemo(() => new Date(), []);
+  // Las fechas como en Estadísticas: cada día va de las 06:00 a las 06:00
+  // del siguiente (ver nightRangeBounds).
+  const today = useMemo(() => todayKey(), []);
+  const monthAgo = useMemo(() => subMonthsKey(today, 1), [today]);
 
-  const [from, setFrom] = useQueryState<Date>(
+  const [from, setFrom] = useQueryState(
     'from',
-    parseAsIsoDate.withDefault(subMonths(today, 1)),
+    parseAsDayKey.withDefault(monthAgo),
   );
-  const [to, setTo] = useQueryState<Date>(
-    'to',
-    parseAsIsoDate.withDefault(today),
-  );
+  const [to, setTo] = useQueryState('to', parseAsDayKey.withDefault(today));
 
   const {
     data: info,
@@ -123,13 +196,6 @@ export default function Client({ organizerId }: { organizerId: string }) {
       </div>
     );
   }
-
-  const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat('es-AR', {
-      style: 'currency',
-      currency: 'ARS',
-    }).format(amount);
-  };
 
   const normalizedInstagram = info?.organizer.instagram
     ? info?.organizer.instagram.startsWith('@')
@@ -191,16 +257,20 @@ export default function Client({ organizerId }: { organizerId: string }) {
               </div>
               <DateRangePicker
                 align='start'
-                value={{ from, to }}
+                value={{ from: pickedDateOf(from), to: pickedDateOf(to) }}
                 showCompare={false}
-                initialDateFrom={subMonths(today, 1)}
-                initialDateTo={today}
+                initialDateFrom={pickedDateOf(monthAgo)}
+                initialDateTo={pickedDateOf(today)}
                 locale='es-AR'
                 onUpdate={({ range }) => {
-                  setFrom(range.from);
-                  setTo(range.to ?? today);
+                  setFrom(dayKeyOfPicked(range.from));
+                  setTo(dayKeyOfPicked(range.to ?? range.from));
                 }}
               />
+              <p className='text-sm text-muted-foreground'>
+                Los eventos de esas fechas, como en Estadísticas: cada día va de
+                las 06:00 a las 06:00 del siguiente.
+              </p>
             </div>
             {isLoadingStats ? (
               <div className='space-y-3 py-4'>
@@ -209,41 +279,20 @@ export default function Client({ organizerId }: { organizerId: string }) {
                 <Skeleton className='h-22 w-full rounded-md bg-white' />
               </div>
             ) : stats && !isErrorStats ? (
-              <>
-                <FilledCard className='p-4 my-3 bg-white'>
-                  <div className='space-y-1'>
-                    <p className='text-muted-foreground'>Tickets Vendidos</p>
-                    <p className='text-2xl font-bold'>
-                      {stats.statistics.ticketsSold || 0}
-                    </p>
-                  </div>
-                </FilledCard>
-
-                <FilledCard className='p-4 my-3 bg-white'>
-                  <div className='space-y-1'>
-                    <p className=' text-muted-foreground'>
-                      Porcentaje de Asistencia
-                    </p>
-                    <p className='text-2xl font-bold'>
-                      {stats.statistics.attendancePercentage
-                        ? stats.statistics.attendancePercentage.toFixed(1)
-                        : '0.0'}
-                      %
-                    </p>
-                  </div>
-                </FilledCard>
-
-                <FilledCard className='p-4 my-3 bg-white'>
-                  <div className='space-y-1'>
-                    <p className='text-muted-foreground'>Dinero Generado</p>
-                    <p className='text-2xl font-bold'>
-                      {stats.statistics.totalGenerated
-                        ? formatCurrency(stats.statistics.totalGenerated)
-                        : '$0'}
-                    </p>
-                  </div>
-                </FilledCard>
-              </>
+              <div className='flex flex-col gap-4 py-3'>
+                <OrganizerStatsTiles
+                  title={stats.team ? 'Propias' : undefined}
+                  stats={stats.own}
+                />
+                {stats.team && (
+                  <OrganizerStatsTiles
+                    title={`De su equipo (${formatCount(stats.team.members)} ${
+                      stats.team.members === 1 ? 'organizador' : 'organizadores'
+                    })`}
+                    stats={stats.team}
+                  />
+                )}
+              </div>
             ) : (
               <div className='text-center py-8'>
                 <p className='text-muted-foreground'>

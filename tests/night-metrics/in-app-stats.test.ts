@@ -298,25 +298,43 @@ describe('statistics (panel del admin)', () => {
 });
 
 describe('organizer.getStatsById (ficha del organizador)', () => {
-  it('cuenta las ventas e invitaciones de quien lidera y de su equipo', async () => {
+  it('separa lo propio de lo del equipo, con vendidas e invitaciones aparte', async () => {
+    // Ana: su compra paga (una entró, la otra es una prueba fuera de horario).
+    // Su equipo (Beto): una invitación y una paga, las dos entraron.
     assert.deepEqual(
       await admin.organizer.getStatsById({ organizerId: anaId, ...RANGE }),
       {
-        statistics: {
-          ticketsSold: 4,
-          attendancePercentage: 75,
-          totalGenerated: 30_000,
+        own: {
+          sold: 2,
+          invitations: 0,
+          valid: 2,
+          entered: 1,
+          attendance: 50,
+          raised: 20_000,
+        },
+        team: {
+          sold: 1,
+          invitations: 1,
+          valid: 2,
+          entered: 2,
+          attendance: 100,
+          raised: 10_000,
+          members: 1,
         },
       },
     );
     assert.deepEqual(
       await admin.organizer.getStatsById({ organizerId: betoId, ...RANGE }),
       {
-        statistics: {
-          ticketsSold: 2,
-          attendancePercentage: 100,
-          totalGenerated: 10_000,
+        own: {
+          sold: 1,
+          invitations: 1,
+          valid: 2,
+          entered: 2,
+          attendance: 100,
+          raised: 10_000,
         },
+        team: null,
       },
     );
   });

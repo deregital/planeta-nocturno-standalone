@@ -5,6 +5,7 @@ import {
   CalendarDays,
   LogOut,
   Menu,
+  Activity,
   Shield,
   Users,
 } from 'lucide-react';
@@ -71,6 +72,12 @@ export default function ControlHeader({
       href: '/' as Route,
       label: 'Plataformas',
       icon: <Building2 className='size-4' />,
+      show: canReadTenants,
+    },
+    {
+      href: '/tonight' as Route,
+      label: 'Hoy',
+      icon: <Activity className='size-4' />,
       show: canReadTenants,
     },
     {
