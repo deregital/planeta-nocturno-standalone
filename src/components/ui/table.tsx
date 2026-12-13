@@ -14,6 +14,12 @@ function useHorizontalOverflow() {
   const barRef = React.useRef<HTMLDivElement>(null);
   const [edges, setEdges] = React.useState({ left: false, right: false });
   const [scrollWidth, setScrollWidth] = React.useState(0);
+  // Último scrollLeft que pusimos a mano en cada lado. Sin esto la tabla y la
+  // barra se pisaban: al scrollear la tabla, el evento de la barra llegaba un
+  // frame tarde y le devolvía a la tabla una posición vieja, cortando la
+  // inercia del scroll; cada gesto avanzaba menos y al final se arrastraba.
+  const syncedBar = React.useRef<number | null>(null);
+  const syncedElement = React.useRef<number | null>(null);
 
   React.useEffect(() => {
     const element = ref.current;
@@ -27,7 +33,20 @@ function useHorizontalOverflow() {
       setScrollWidth(
         element.scrollWidth > element.clientWidth ? element.scrollWidth : 0,
       );
-      if (barRef.current) barRef.current.scrollLeft = element.scrollLeft;
+      const bar = barRef.current;
+      if (!bar) return;
+      // Eco de un movimiento que vino de la barra: no se lo devolvemos.
+      if (
+        syncedElement.current !== null &&
+        Math.abs(element.scrollLeft - syncedElement.current) < 1
+      ) {
+        return;
+      }
+      syncedElement.current = null;
+      if (Math.abs(bar.scrollLeft - element.scrollLeft) >= 1) {
+        bar.scrollLeft = element.scrollLeft;
+        syncedBar.current = bar.scrollLeft;
+      }
     };
     update();
     element.addEventListener('scroll', update, { passive: true });
@@ -43,8 +62,18 @@ function useHorizontalOverflow() {
   const onBarScroll = React.useCallback(() => {
     const element = ref.current;
     const bar = barRef.current;
-    if (element && bar && element.scrollLeft !== bar.scrollLeft) {
+    if (!element || !bar) return;
+    // Eco de un movimiento que vino de la tabla: no se lo devolvemos.
+    if (
+      syncedBar.current !== null &&
+      Math.abs(bar.scrollLeft - syncedBar.current) < 1
+    ) {
+      return;
+    }
+    syncedBar.current = null;
+    if (Math.abs(element.scrollLeft - bar.scrollLeft) >= 1) {
       element.scrollLeft = bar.scrollLeft;
+      syncedElement.current = element.scrollLeft;
     }
   }, []);
 

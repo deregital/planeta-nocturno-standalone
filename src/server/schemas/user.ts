@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { role } from '@/drizzle/schema';
+import { userLinksInputSchema } from '@/lib/links/user-links';
 import { genderSchema, phoneNumberSchema } from '@/server/schemas/utils';
 
 export const userSchema = z.object({
@@ -60,11 +61,12 @@ export const userSchema = z.object({
       error: 'El CVU/Alias debe ser menor a 24 caracteres',
     })
     .nullish(),
-  googleDriveUrl: z
-    .url({
-      error: 'La URL debe ser válida',
-    })
-    .nullish(),
+});
+
+/** El alias de Mercado Pago (campo fijo) y los enlaces de la barra de arriba. */
+export const userLinksUpdateSchema = z.object({
+  mercadopago: userSchema.shape.mercadopago,
+  links: userLinksInputSchema,
 });
 
 export const resetPasswordSchema = userSchema

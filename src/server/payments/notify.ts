@@ -9,8 +9,8 @@ import {
   generatePaymentIssueEmail,
   type PaymentIssueKind,
   paymentIssueSubject,
-  sendMailWithoutAttachments,
-} from '@/server/services/mail';
+} from '@/server/emails/messages';
+import { sendEmail } from '@/server/services/mail';
 
 /**
  * Le avisa al contacto de la plataforma (quien habilitó los medios de pago)
@@ -43,10 +43,10 @@ export async function notifyPaymentIssue(
     return;
   }
 
-  const mail = await sendMailWithoutAttachments(ctx.instance, {
+  const mail = await sendEmail(ctx.instance, {
     to,
     subject: paymentIssueSubject(kind),
-    html: generatePaymentIssueEmail({
+    email: generatePaymentIssueEmail(ctx.instance, {
       kind,
       eventName: group?.event.name ?? null,
       buyer: buyer ? `${buyer.fullName} (${buyer.mail})` : null,

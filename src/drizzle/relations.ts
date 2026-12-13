@@ -24,6 +24,7 @@ import {
   accessRole,
   accessRolePermission,
   userEventListOrder,
+  userLink,
   withdrawalRequest,
 } from './schema';
 
@@ -91,6 +92,14 @@ export const userRelations = relations(user, ({ one, many }) => ({
   authenticators: many(authenticator),
   accounts: many(account),
   eventListOrders: many(userEventListOrder),
+  links: many(userLink),
+}));
+
+export const userLinkRelations = relations(userLink, ({ one }) => ({
+  user: one(user, {
+    fields: [userLink.userId],
+    references: [user.id],
+  }),
 }));
 
 export const ticketTypeRelations = relations(ticketType, ({ one, many }) => ({

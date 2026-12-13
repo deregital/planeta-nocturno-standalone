@@ -31,6 +31,15 @@ export function formatScanTime(at: number | string) {
   );
 }
 
+/** Fecha y hora con año, para la lista y el Excel (quedan contactos de otros años). */
+export function formatScanDate(at: number | string) {
+  return formatInTimeZone(
+    new Date(at),
+    'America/Argentina/Buenos_Aires',
+    'dd/MM/yyyy HH:mm',
+  );
+}
+
 /**
  * Resultado del último escaneo de contacto, con la nota. La cámara sigue
  * lista: si se escanea a otro con la nota sin guardar, se guarda sola.

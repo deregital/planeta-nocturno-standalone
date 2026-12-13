@@ -1,5 +1,5 @@
 import { TRPCError } from '@trpc/server';
-import { and, asc, desc, eq, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 
 import {
@@ -8,17 +8,38 @@ import {
   ticketXorganizer,
   user,
 } from '@/drizzle/schema';
+import { dayRangeInput, nightRangeBounds } from '@/lib/night-range';
 import { eventSchema } from '@/server/schemas/event';
 import { organizerBaseSchema } from '@/server/schemas/organizer';
 import { assertCanAccessOrganizer } from '@/server/rbac/scope';
+import { getMyGuests } from '@/server/services/myGuests';
 import {
   attendanceRate,
   getNightMetrics,
   getNightsBetween,
+  type NightMetricsTotals,
   sumNightMetrics,
 } from '@/server/services/nightMetrics';
 import { permissionProcedure, router } from '@/server/trpc';
-import { endOfDayUTC } from '@/server/utils/utils';
+import { getUserLinks } from '@/server/services/userLinks';
+
+/**
+ * Lo de un organizador (o de su equipo) en un rango: `sold`, las entradas
+ * vendidas (pagas o a cobrar en el lugar); `invitations`, las sin cargo;
+ * `valid`, las dos juntas; `entered`, las que ingresaron con el primer
+ * escaneo dentro del horario; `attendance`, entered sobre valid (percentOf);
+ * `raised`, lo cobrado.
+ */
+function organizerRangeStats(totals: NightMetricsTotals) {
+  return {
+    sold: totals.tickets.sold,
+    invitations: totals.tickets.valid - totals.tickets.sold,
+    valid: totals.tickets.valid,
+    entered: totals.tickets.entered,
+    attendance: attendanceRate(totals.tickets),
+    raised: Math.round(totals.raised * 100) / 100,
+  };
+}
 
 export const organizerRouter = router({
   getMyEvents: permissionProcedure('organizer:act').query(async ({ ctx }) => {
@@ -37,15 +58,16 @@ export const organizerRouter = router({
       (relation) => relation.event && !relation.event.isDeleted,
     );
   }),
-  getMyCodesNotUsed: permissionProcedure('organizer:invitation_codes')
+  // Incluye los ya usados: el organizador ve quién terminó sacando el ticket.
+  getMyCodes: permissionProcedure('organizer:invitation_codes')
     .input(eventSchema.shape.id)
     .query(async ({ ctx, input }) => {
       const codes = await ctx.db.query.ticketXorganizer.findMany({
         where: and(
           eq(ticketXorganizer.organizerId, ctx.session.user.id),
-          isNull(ticketXorganizer.ticketId),
           eq(ticketXorganizer.eventId, input),
         ),
+        with: { emittedTicket: { columns: { fullName: true } } },
         orderBy: asc(ticketXorganizer.shortId),
       });
       return codes.map((row) => ({
@@ -55,7 +77,26 @@ export const organizerRouter = router({
         shared: row.shared,
         sharedWith: row.sharedWith,
         createdAt: row.createdAt,
+        usedBy: row.ticketId ? (row.emittedTicket?.fullName ?? '') : null,
       }));
+    }),
+  // Quién de su gente entró a la noche: el organizador ve sus entradas; el
+  // jefe, también las de su equipo. Misma cuenta que las métricas de la noche.
+  getMyGuests: permissionProcedure('organizer:act')
+    .input(eventSchema.shape.id)
+    .query(async ({ ctx, input }) => {
+      const guests = await getMyGuests(ctx.db, {
+        eventId: input,
+        viewerId: ctx.session.user.id,
+        isTeam: ctx.can('organizer:team'),
+      });
+      if (!guests) {
+        throw new TRPCError({
+          code: 'NOT_FOUND',
+          message: 'Evento no encontrado',
+        });
+      }
+      return guests;
     }),
   setCodeSharedWith: permissionProcedure('organizer:invitation_codes')
     .input(
@@ -122,6 +163,35 @@ export const organizerRouter = router({
 
       return updated[0];
     }),
+  // Compartir varios de una vez. Devuelve sólo los que siguen siendo suyos:
+  // el resto lo redistribuyeron o ya se usó mientras tenía la lista abierta.
+  setCodesShared: permissionProcedure('organizer:invitation_codes')
+    .input(
+      z.object({
+        eventId: eventSchema.shape.id,
+        codes: z.array(z.string().min(1)).min(1).max(500),
+        sharedWith: z.string().trim().max(200).optional(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const values: { shared: boolean; sharedWith?: string } = { shared: true };
+      if (input.sharedWith) values.sharedWith = input.sharedWith;
+      return ctx.db
+        .update(ticketXorganizer)
+        .set(values)
+        .where(
+          and(
+            eq(ticketXorganizer.eventId, input.eventId),
+            inArray(ticketXorganizer.code, input.codes),
+            eq(ticketXorganizer.organizerId, ctx.session.user.id),
+            isNull(ticketXorganizer.ticketId),
+          ),
+        )
+        .returning({
+          code: ticketXorganizer.code,
+          sharedWith: ticketXorganizer.sharedWith,
+        });
+    }),
   getMyCode: permissionProcedure('organizer:act').query(async ({ ctx }) => {
     const code = await ctx.db.query.user.findFirst({
       where: eq(user.id, ctx.session.user.id),
@@ -147,7 +217,6 @@ export const organizerRouter = router({
           instagram: true,
           role: true,
           mercadopago: true,
-          googleDriveUrl: true,
         },
         with: { accessRole: { columns: { name: true } } },
       });
@@ -194,19 +263,16 @@ export const organizerRouter = router({
           endingDate: e.endingDate,
           location: e.location,
         })),
-        organizer,
+        organizer: {
+          ...organizer,
+          links: await getUserLinks(ctx.db, organizerId),
+        },
       };
     }),
   getStatsById: permissionProcedure('organizers:statistics')
-    .input(
-      z.object({
-        organizerId: organizerBaseSchema.shape.id,
-        from: z.date(),
-        to: z.date(),
-      }),
-    )
+    .input(dayRangeInput.extend({ organizerId: organizerBaseSchema.shape.id }))
     .query(async ({ ctx, input }) => {
-      const { organizerId, from, to } = input;
+      const { organizerId } = input;
       await assertCanAccessOrganizer(ctx, organizerId);
 
       const targetUser = await ctx.db.query.user.findFirst({
@@ -218,35 +284,38 @@ export const organizerRouter = router({
         throw new Error('User not found');
       }
 
-      // Las estadísticas de quien lidera un equipo incluyen a sus organizadores.
+      // Las mismas cuentas que el resto de las pantallas (nightMetrics), en
+      // los eventos de las fechas del rango (de 06:00 a 06:00, como en
+      // Estadísticas): lo propio del organizador y, si lidera un equipo, lo
+      // de su equipo aparte, como en "Mis invitados".
+      const nights = await getNightsBetween(ctx.db, nightRangeBounds(input));
+      const eventIds = nights.map((night) => night.id);
+      const statsFor = async (userIds: string[]) =>
+        organizerRangeStats(
+          sumNightMetrics(
+            await getNightMetrics(
+              ctx.db,
+              eventIds,
+              { kind: 'invitedBy', userIds },
+              { byOrganizer: false, entriesPerMinute: false },
+            ),
+          ),
+        );
+
       const teamMembers = await ctx.db.query.user.findMany({
         where: eq(user.chiefOrganizerId, organizerId),
         columns: { id: true },
       });
-      const organizerIds = [organizerId, ...teamMembers.map((o) => o.id)];
-
-      // Las mismas cuentas que el resto de las pantallas (nightMetrics), con
-      // las compras e invitaciones de este organizador y su equipo, en las
-      // noches que empiezan en el rango.
-      const nights = await getNightsBetween(ctx.db, {
-        from,
-        to: endOfDayUTC(to),
-      });
-      const totals = sumNightMetrics(
-        await getNightMetrics(
-          ctx.db,
-          nights.map((night) => night.id),
-          { kind: 'invitedBy', userIds: organizerIds },
-          { byOrganizer: false, entriesPerMinute: false },
-        ),
-      );
+      const [own, team] = await Promise.all([
+        statsFor([organizerId]),
+        teamMembers.length > 0
+          ? statsFor(teamMembers.map((member) => member.id))
+          : null,
+      ]);
 
       return {
-        statistics: {
-          ticketsSold: totals.tickets.valid,
-          attendancePercentage: attendanceRate(totals.tickets),
-          totalGenerated: Math.round(totals.raised * 100) / 100,
-        },
+        own,
+        team: team && { ...team, members: teamMembers.length },
       };
     }),
 });

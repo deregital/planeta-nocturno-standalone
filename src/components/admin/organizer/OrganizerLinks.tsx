@@ -1,13 +1,14 @@
 import { toast } from 'sonner';
 
 import LinksModal from '@/components/admin/organizer/LinksModal';
-import GoogleDrive from '@/components/icons/GoogleDrive';
+import UserLinkButton from '@/components/admin/organizer/UserLinkButton';
 import { MercadoPago } from '@/components/icons/MercadoPago';
 import { Can } from '@/components/rbac/Can';
+import { type UserLinkView } from '@/lib/links/user-links';
 
 interface OrganizerLinksParams {
   mercadopago?: string | null;
-  googleDriveUrl?: string | null;
+  links?: UserLinkView[];
   organizerId?: string;
   /** self: el usuario edita sus propios enlaces desde Mis datos. */
   mode?: 'organizer' | 'self';
@@ -15,12 +16,12 @@ interface OrganizerLinksParams {
 
 export default function OrganizerLinks({
   mercadopago,
-  googleDriveUrl,
+  links = [],
   organizerId,
   mode = 'organizer',
 }: OrganizerLinksParams) {
   return (
-    <div className='flex justify-center items-center gap-4 [&>a]:w-9 [&>a]:h-9 [&>a]:inline-flex [&>a]:items-center [&>a]:cursor-pointer [&>a]:justify-center [&>a]:border [&>a]:border-black [&>a]:rounded-sm [&>a]:transition'>
+    <div className='flex flex-wrap justify-center items-center gap-4 [&>a]:w-9 [&>a]:h-9 [&>a]:inline-flex [&>a]:items-center [&>a]:cursor-pointer [&>a]:justify-center [&>a]:border [&>a]:border-black [&>a]:rounded-sm [&>a]:transition'>
       {mercadopago && (
         <a
           aria-label='MercadoPago'
@@ -37,17 +38,9 @@ export default function OrganizerLinks({
           <MercadoPago />
         </a>
       )}
-      {googleDriveUrl && (
-        <a
-          href={googleDriveUrl}
-          target='_blank'
-          rel='noopener noreferrer'
-          aria-label='Google Drive'
-          className='bg-white hover:bg-gray-200 overflow-hidden'
-        >
-          <GoogleDrive />
-        </a>
-      )}
+      {links.map((link) => (
+        <UserLinkButton key={link.id} link={link} />
+      ))}
       <Can
         permission={mode === 'self' ? 'profile:update' : 'organizers:update'}
       >
@@ -55,7 +48,7 @@ export default function OrganizerLinks({
           mode={mode}
           organizerId={organizerId}
           mercadopago={mercadopago}
-          googleDriveUrl={googleDriveUrl}
+          links={links}
         />
       </Can>
     </div>

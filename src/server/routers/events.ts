@@ -71,7 +71,7 @@ import {
 import { logger } from '@/server/observability/logger';
 import { getScannableEventIds } from '@/server/rbac/event-access';
 import { countIssuedTicketsByEventId } from '@/server/services/issuedTicketCounts';
-import { sendMail } from '@/server/services/mail';
+import { sendOrganizerTicketMail } from '@/server/emails/tickets';
 import { releaseExpiredHolds } from '@/server/services/ticketGroupHolds';
 import {
   anyPermissionProcedure,
@@ -1288,12 +1288,19 @@ export const eventsRouter = router({
                     ctx.instance,
                   );
 
-                  await sendMail(ctx.instance, {
+                  await sendOrganizerTicketMail(ctx.instance, {
                     to: org.email,
-                    subject: `Ticket de ${organizerEmittedTicket.event.name}`,
-                    body: `Hola ${organizerEmittedTicket.fullName}, te enviamos tu ticket de Organizador para ${organizerEmittedTicket.event.name}`,
-                    attachments: [Buffer.from(await pdf.arrayBuffer())],
-                    eventName: organizerEmittedTicket.event.name,
+                    recipientName: organizerEmittedTicket.fullName,
+                    event: {
+                      name: organizerEmittedTicket.event.name,
+                      startsAt: organizerEmittedTicket.event.startingDate,
+                      location: organizerEmittedTicket.event.location,
+                    },
+                    ticket: {
+                      id: organizerEmittedTicket.id,
+                      typeName: organizerEmittedTicket.ticketType.name,
+                    },
+                    pdf,
                   });
                 }
 
@@ -1822,6 +1829,7 @@ export const eventsRouter = router({
                     ? await tx.query.location.findFirst({
                         where: eq(locationSchema.id, eventUpdated.locationId),
                         columns: {
+                          name: true,
                           address: true,
                         },
                       })
@@ -1852,12 +1860,19 @@ export const eventsRouter = router({
                       },
                       ctx.instance,
                     );
-                    await sendMail(ctx.instance, {
+                    await sendOrganizerTicketMail(ctx.instance, {
                       to: org.email,
-                      subject: `Ticket de ${eventUpdated.name}`,
-                      body: `Hola ${org.fullName}, te enviamos tu ticket de Organizador para ${eventUpdated.name}`,
-                      attachments: [Buffer.from(await pdf.arrayBuffer())],
-                      eventName: eventUpdated.name,
+                      recipientName: org.fullName,
+                      event: {
+                        name: eventUpdated.name,
+                        startsAt: eventUpdated.startingDate,
+                        location: eventLocation ?? null,
+                      },
+                      ticket: {
+                        id: emittedTicket.id,
+                        typeName: organizerTicketType.name,
+                      },
+                      pdf,
                     });
                   }
                 }
@@ -1969,12 +1984,19 @@ export const eventsRouter = router({
                       ctx.instance,
                     );
 
-                    await sendMail(ctx.instance, {
+                    await sendOrganizerTicketMail(ctx.instance, {
                       to: org.email,
-                      subject: `Ticket de ${organizerEmittedTicketFull.event.name}`,
-                      body: `Hola ${organizerEmittedTicketFull.fullName}, te enviamos tu ticket de Organizador para ${organizerEmittedTicketFull.event.name}`,
-                      attachments: [Buffer.from(await pdf.arrayBuffer())],
-                      eventName: organizerEmittedTicketFull.event.name,
+                      recipientName: organizerEmittedTicketFull.fullName,
+                      event: {
+                        name: organizerEmittedTicketFull.event.name,
+                        startsAt: organizerEmittedTicketFull.event.startingDate,
+                        location: organizerEmittedTicketFull.event.location,
+                      },
+                      ticket: {
+                        id: organizerEmittedTicketFull.id,
+                        typeName: organizerEmittedTicketFull.ticketType.name,
+                      },
+                      pdf,
                     });
                   }
 

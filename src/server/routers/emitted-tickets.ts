@@ -31,7 +31,7 @@ import {
 } from '@/server/schemas/emitted-tickets';
 import { logger } from '@/server/observability/logger';
 import { assertTicketGroupEventNotBlocked } from '@/server/services/eventBlock';
-import { sendMail } from '@/server/services/mail';
+import { sendTicketsMail } from '@/server/emails/tickets';
 import {
   DELETION_REASON_MAX_LENGTH,
   findTrashedTicket,
@@ -1081,18 +1081,27 @@ export const emittedTicketsRouter = router({
         ctx.instance,
       );
 
-      const { data, error } = await sendMail(ctx.instance, {
-        to: ticket.mail,
-        subject: `Ticket de ${ticket.ticketGroup.event.name}`,
-        body: `Hola ${ticket.fullName}, te enviamos tu ticket de ${ticket.ticketGroup.event.name}`,
-        attachments: [Buffer.from(await pdf.arrayBuffer())],
-        eventName: ticket.ticketGroup.event.name,
-      });
-
-      if (error) {
+      let data;
+      try {
+        data = await sendTicketsMail(ctx.instance, {
+          to: ticket.mail,
+          subject: `Ticket de ${ticket.ticketGroup.event.name}`,
+          mail: {
+            recipientName: ticket.fullName,
+            event: {
+              name: ticket.ticketGroup.event.name,
+              startsAt: ticket.ticketGroup.event.startingDate,
+              location: ticket.ticketGroup.event.location,
+            },
+            tickets: [{ id: ticket.id, typeName: ticket.ticketType.name }],
+          },
+          pdfs: [pdf],
+        });
+      } catch (cause) {
         throw new TRPCError({
           code: 'INTERNAL_SERVER_ERROR',
           message: 'Error al enviar el correo',
+          cause,
         });
       }
 

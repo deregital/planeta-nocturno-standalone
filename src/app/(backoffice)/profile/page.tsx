@@ -29,7 +29,7 @@ export default async function ProfilePage() {
         }}
         links={{
           mercadopago: user.mercadopago,
-          googleDriveUrl: user.googleDriveUrl,
+          links: await trpc.user.myLinks(),
         }}
       />
     </div>

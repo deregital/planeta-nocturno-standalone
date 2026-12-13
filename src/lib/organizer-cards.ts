@@ -1,3 +1,5 @@
+import { percentOf } from '@/lib/night-stats';
+import { isNightTicket } from '@/lib/night-ticket-group';
 import { type RouterOutputs } from '@/server/routers/app';
 
 type EventWithOrganizers = NonNullable<RouterOutputs['events']['getBySlug']>;
@@ -25,8 +27,11 @@ function countEmittedTicketsByOrganizer(
   const idSet = new Set(organizerIds);
   const counts = new Map<string, number>();
 
+  // Las mismas entradas que cuentan Estadísticas y la línea de arriba de la
+  // página: sin las de organizadores ni las compras sin pagar, con el cobro
+  // en el lugar.
   event.ticketGroups.forEach((tg) => {
-    if (tg.status === 'BOOKED' || !tg.invitedById) return;
+    if (!isNightTicket(tg) || !tg.invitedById) return;
     if (!idSet.has(tg.invitedById)) return;
 
     const ticketCount = tg.emittedTickets?.length ?? 0;
@@ -57,8 +62,7 @@ function buildCardItem(
   isChief = false,
   filterInvitedByIds?: string[],
 ): OrganizerCardItem {
-  const emissionPercent =
-    maxEmitible > 0 ? (emittedCount / maxEmitible) * 100 : 0;
+  const emissionPercent = percentOf(emittedCount, maxEmitible);
 
   return {
     id,
