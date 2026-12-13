@@ -4,6 +4,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import sharp from 'sharp';
+
 import {
   isSameSite,
   parseLinkPreviewHtml,
@@ -15,8 +17,10 @@ import {
   userLinksInputSchema,
 } from '@/lib/links/user-links';
 import {
+  iconDataUrl,
   isBlockedAddress,
   isFetchableUrl,
+  MAX_ICON_BYTES,
 } from '@/server/services/linkPreview';
 
 test('lee el título y ordena los íconos: chico antes que el de Apple', () => {
@@ -178,4 +182,43 @@ test('el nombre visible: el del usuario, si no el título, si no el dominio', ()
     userLinkDisplayName({ url, label: null, title: null }),
     'example.com',
   );
+});
+
+test('un favicon grande (JPG de más de 1000px) se achica en vez de descartarse', async () => {
+  // Como el de exporealestateargentina.nuestrostickets.com: 1254px, 85 KB.
+  const noise = Buffer.alloc(1254 * 1254 * 3);
+  for (let i = 0; i < noise.length; i++) noise[i] = (i * 7919) % 251;
+  const big = await sharp(noise, {
+    raw: { width: 1254, height: 1254, channels: 3 },
+  })
+    .jpeg({ quality: 90 })
+    .toBuffer();
+  assert.ok(big.length > MAX_ICON_BYTES);
+
+  const icon = await iconDataUrl(big);
+  assert.ok(icon?.startsWith('data:image/png;base64,'));
+  const png = Buffer.from((icon ?? '').split(',')[1], 'base64');
+  assert.ok(png.length <= MAX_ICON_BYTES);
+  const { width, height } = await sharp(png).metadata();
+  assert.equal(width, 64);
+  assert.equal(height, 64);
+});
+
+test('un ícono chico va tal cual; un .ico demasiado grande, no', async () => {
+  const small = await sharp({
+    create: { width: 16, height: 16, channels: 4, background: '#f00' },
+  })
+    .png()
+    .toBuffer();
+  assert.equal(
+    await iconDataUrl(small),
+    `data:image/png;base64,${small.toString('base64')}`,
+  );
+
+  const bigIco = Buffer.concat([
+    Buffer.from([0x00, 0x00, 0x01, 0x00]),
+    Buffer.alloc(MAX_ICON_BYTES + 10),
+  ]);
+  assert.equal(await iconDataUrl(bigIco), null);
+  assert.equal(await iconDataUrl(Buffer.from('<html></html>')), null);
 });

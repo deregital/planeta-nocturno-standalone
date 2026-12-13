@@ -28,6 +28,15 @@ const MAX_REDIRECTS = 4;
 const MAX_HTML_BYTES = 512 * 1024;
 /** El ícono va guardado en la base y viaja con la barra de arriba. */
 export const MAX_ICON_BYTES = 32 * 1024;
+/**
+ * Lo que se baja del ícono antes de achicarlo: hay sitios que declaran como
+ * favicon una imagen de más de 1000px (80 KB o más).
+ */
+const MAX_ICON_DOWNLOAD_BYTES = 1024 * 1024;
+/** Lado del ícono achicado: se muestra a 20px, 64 alcanza para pantallas 3x. */
+const ICON_SIDE = 64;
+/** Una imagen hasta este peso se guarda tal cual, sin achicarla. */
+const ICON_KEEP_AS_IS_BYTES = 8 * 1024;
 /** Íconos declarados que se prueban antes de ir a /favicon.ico. */
 const MAX_ICON_ATTEMPTS = 3;
 
@@ -236,15 +245,55 @@ async function safeFetch(
   return null;
 }
 
-function dataUrlIcon(href: string): string | null {
+/** Achica la imagen a ICON_SIDE×ICON_SIDE en PNG; null si no se puede leer. */
+async function shrinkIcon(bytes: Buffer): Promise<Buffer | null> {
+  try {
+    const { default: sharp } = await import('sharp');
+    return await sharp(bytes, {
+      animated: false,
+      limitInputPixels: 4096 * 4096,
+    })
+      .resize(ICON_SIDE, ICON_SIDE, {
+        fit: 'contain',
+        background: { r: 0, g: 0, b: 0, alpha: 0 },
+        withoutEnlargement: true,
+      })
+      .png()
+      .toBuffer();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * El ícono como data URL para guardar. Uno chico va tal cual; uno grande se
+ * achica (los .ico no: sharp no los lee, y se guardan sólo si entran).
+ */
+export async function iconDataUrl(bytes: Buffer): Promise<string | null> {
+  if (bytes.length === 0) return null;
+  const mime = sniffImageMime(bytes);
+  if (!mime) return null;
+
+  const keepAsIs =
+    mime === 'image/x-icon' || mime === 'image/svg+xml'
+      ? bytes.length <= MAX_ICON_BYTES
+      : bytes.length <= ICON_KEEP_AS_IS_BYTES;
+  if (keepAsIs) return `data:${mime};base64,${bytes.toString('base64')}`;
+  if (mime === 'image/x-icon') return null;
+
+  const shrunk = await shrinkIcon(bytes);
+  if (!shrunk || shrunk.length > MAX_ICON_BYTES) return null;
+  return `data:image/png;base64,${shrunk.toString('base64')}`;
+}
+
+function dataUrlIcon(href: string): Promise<string | null> {
   const match = /^data:(image\/[a-z0-9.+-]+)(;base64)?,([\s\S]*)$/i.exec(href);
-  if (!match) return null;
+  if (!match) return Promise.resolve(null);
   const bytes = match[2]
     ? Buffer.from(match[3], 'base64')
     : Buffer.from(decodeURIComponent(match[3]));
-  if (bytes.length === 0 || bytes.length > MAX_ICON_BYTES) return null;
-  const mime = sniffImageMime(bytes);
-  return mime ? `data:${mime};base64,${bytes.toString('base64')}` : null;
+  if (bytes.length > MAX_ICON_DOWNLOAD_BYTES) return Promise.resolve(null);
+  return iconDataUrl(bytes);
 }
 
 async function fetchIcon(
@@ -252,17 +301,15 @@ async function fetchIcon(
   signal: AbortSignal,
 ): Promise<string | null> {
   if (href.startsWith('data:')) return dataUrlIcon(href);
-  // Uno más que el tope: si llega a MAX_ICON_BYTES + 1, es demasiado grande.
+  // Uno más que el tope: si llega a ese tamaño, es demasiado grande.
   const result = await safeFetch(
     href,
     'image/avif,image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5',
-    MAX_ICON_BYTES + 1,
+    MAX_ICON_DOWNLOAD_BYTES + 1,
     signal,
   ).catch(() => null);
-  if (!result || result.body.length === 0) return null;
-  if (result.body.length > MAX_ICON_BYTES) return null;
-  const mime = sniffImageMime(result.body);
-  return mime ? `data:${mime};base64,${result.body.toString('base64')}` : null;
+  if (!result || result.body.length > MAX_ICON_DOWNLOAD_BYTES) return null;
+  return iconDataUrl(result.body);
 }
 
 /**

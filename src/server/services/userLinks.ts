@@ -63,7 +63,7 @@ export async function getUserLinks(
 
 /**
  * Reemplaza los enlaces del usuario por `input`, en ese orden. Sólo se busca
- * el ícono de los enlaces nuevos: los que ya estaban lo conservan.
+ * el ícono de los enlaces nuevos o sin ícono: los demás lo conservan.
  */
 export async function replaceUserLinks(
   db: Db,
@@ -78,7 +78,9 @@ export async function replaceUserLinks(
   });
   const known = new Map(
     existing
-      .filter((link) => link.iconCheckedAt !== null)
+      // Uno que quedó sin ícono se vuelve a buscar: el sitio pudo haberlo
+      // arreglado, o nosotros (antes se descartaban los de más de 32 KB).
+      .filter((link) => link.iconCheckedAt !== null && link.icon !== null)
       .map((link) => [link.url, link]),
   );
 
