@@ -55,14 +55,12 @@ test('compra paga con Mercado Pago', async ({ celular: page }) => {
   );
   expect(group).toEqual({ status: 'PAID', tickets: '2' });
 
-  // Un mail por entrada, cada uno con su PDF; ni uno menos ni repetidos.
-  const mails = await esperarMails(buyer.email, 2);
+  // Un solo mail al comprador con el PDF de cada ticket; sin repetidos.
+  const [mail] = await esperarMails(buyer.email);
   await page.waitForTimeout(2_000);
-  expect(await mailsTo(buyer.email)).toHaveLength(2);
-  for (const mail of mails) {
-    expect(mail.subject).toContain(event.name);
-    expect(
-      mail.attachments.filter((name) => name.endsWith('.pdf')),
-    ).toHaveLength(1);
-  }
+  expect(await mailsTo(buyer.email)).toHaveLength(1);
+  expect(mail.subject).toContain(event.name);
+  expect(mail.attachments.filter((name) => name.endsWith('.pdf'))).toHaveLength(
+    2,
+  );
 });
