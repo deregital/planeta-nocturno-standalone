@@ -14,7 +14,6 @@ import {
   EmailLayout,
   Eyebrow,
   Intro,
-  PrimaryButton,
 } from '@/server/emails/components';
 import { type EmailTheme } from '@/server/emails/theme';
 
@@ -33,7 +32,6 @@ export type TicketsEmailProps = {
     date: string | null;
     time: string | null;
     place: string | null;
-    mapsUrl: string | null;
   };
   /** "2 × General", uno por tipo. */
   ticketSummary: string[];
@@ -147,12 +145,6 @@ export function TicketsEmail({
       ) : (
         <BodyText>Mostrá el QR del PDF en la puerta.</BodyText>
       )}
-
-      {event.mapsUrl ? (
-        <PrimaryButton theme={theme} href={event.mapsUrl}>
-          Cómo llegar
-        </PrimaryButton>
-      ) : null}
 
       <ContactLine theme={theme} email={contactEmail} />
     </EmailLayout>

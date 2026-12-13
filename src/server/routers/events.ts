@@ -1831,7 +1831,6 @@ export const eventsRouter = router({
                         columns: {
                           name: true,
                           address: true,
-                          googleMapsUrl: true,
                         },
                       })
                     : null;

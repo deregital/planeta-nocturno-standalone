@@ -21,7 +21,7 @@ export const MAX_QRS_IN_EMAIL = 4;
 export type TicketsMailEvent = {
   name: string;
   startsAt: string | null;
-  location: { name: string; address: string; googleMapsUrl: string } | null;
+  location: { name: string; address: string } | null;
 };
 
 export type TicketsMailTicket = {
@@ -70,11 +70,6 @@ function eventPlace(location: TicketsMailEvent['location']) {
     .filter((part) => part && part !== '-');
   // El nombre a veces repite la dirección.
   return [...new Set(parts)].join(', ') || null;
-}
-
-function mapsUrl(location: TicketsMailEvent['location']) {
-  const url = location?.googleMapsUrl.trim();
-  return url && /^https?:\/\//i.test(url) ? url : null;
 }
 
 /** "2 × General", en el orden en que aparecen los tipos. */
@@ -132,7 +127,6 @@ export async function buildTicketsEmail(
         date,
         time,
         place: eventPlace(mail.event.location),
-        mapsUrl: mapsUrl(mail.event.location),
       }}
       ticketSummary={ticketSummary(mail.tickets)}
       ticketCount={count}

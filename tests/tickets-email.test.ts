@@ -6,7 +6,6 @@ import type { TicketsMail } from '@/server/emails/tickets-email';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-
 // El QR cifra el id del ticket: va antes de importar el módulo.
 process.env.BARCODE_SECRET ??= 'test-secret-for-ticket-qr';
 
@@ -32,7 +31,6 @@ function mail(count: number): TicketsMail {
       location: {
         name: 'Club Central',
         address: 'Av. Siempreviva 742',
-        googleMapsUrl: 'https://maps.google.com/?q=club',
       },
     },
     tickets: Array.from({ length: count }, (_, i) => ({
@@ -53,7 +51,7 @@ test('muestra los datos del evento y un QR por ticket', async () => {
   assert.match(html, /1 × VIP/);
   assert.match(html, /1 × General/);
   assert.match(html, /Ticket 2 de 2 · General/);
-  assert.match(html, /href="https:\/\/maps\.google\.com\/\?q=club"/);
+  assert.doesNotMatch(html, /Cómo llegar/);
   assert.match(html, /hola@planeta\.example\.com/);
 
   assert.equal(images.length, 2);

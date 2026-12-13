@@ -318,7 +318,7 @@ export async function generateTicketGroupPdfs(
         },
         with: {
           location: {
-            columns: { name: true, address: true, googleMapsUrl: true },
+            columns: { name: true, address: true },
           },
         },
       },
