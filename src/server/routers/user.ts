@@ -13,10 +13,8 @@ import {
   userSchema,
 } from '@/server/schemas/user';
 import { genderSchema } from '@/server/schemas/utils';
-import {
-  generateWelcomeEmail,
-  sendMailWithoutAttachments,
-} from '@/server/services/mail';
+import { generateWelcomeEmail } from '@/server/emails/messages';
+import { sendEmail } from '@/server/services/mail';
 import { getUserLinks, replaceUserLinks } from '@/server/services/userLinks';
 import { SYSTEM_ACCESS_ROLE_IDS } from '@/lib/rbac/permissions';
 import {
@@ -528,10 +526,10 @@ export const userRouter = router({
           .returning();
 
         if (input.sendWelcomeEmail) {
-          await sendMailWithoutAttachments(ctx.instance, {
+          await sendEmail(ctx.instance, {
             to: newUser.email,
-            subject: `Bienvenido a la plataforma ${ctx.instance.name}!`,
-            html: generateWelcomeEmail(
+            subject: `Te damos la bienvenida a ${ctx.instance.name}`,
+            email: generateWelcomeEmail(
               ctx.instance,
               newUser.name,
               randomPassword,

@@ -39,6 +39,8 @@ rapido() {
   step "variables de entorno" npm run -s test:environment
   step "videos de ayuda" npm run -s test:guide-videos
   step "entrada en PDF personalizada" npm run -s test:ticket-pdf
+  step "mail de tickets" npm run -s test:tickets-email
+  step "mails de la plataforma" npm run -s test:platform-emails
   step "importación de usuarios" npm run -s test:user-import
   step "cuenta regresiva de la reserva" npm run -s test:hold-countdown
   step "reintento ante deadlock" npm run -s test:transaction-retry

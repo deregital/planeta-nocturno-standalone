@@ -34,6 +34,9 @@ const config: NextConfig = {
     ],
   },
   typedRoutes: true,
+  // Arma los mails con `react-dom/server`, que dentro de las acciones del servidor
+  // (capa de React Server Components) está bloqueado: se carga desde node_modules.
+  serverExternalPackages: ['@react-email/render'],
   // Requerido por el proxy de PostHog: sus endpoints usan barra final.
   skipTrailingSlashRedirect: true,
   rewrites: async () =>

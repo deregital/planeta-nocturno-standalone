@@ -15,10 +15,7 @@ import {
 import { type TicketGroupStatus } from '@/server/types';
 import { calculateTotalPriceFromData } from '@/lib/utils';
 import { logger } from '@/server/observability/logger';
-import {
-  generateTicketEmailBody,
-  sendMailService,
-} from '@/server/services/mail';
+import { sendTicketGroupMails } from '@/server/emails/tickets';
 import { sendNotificationService } from '@/server/services/notification';
 import { generatePdf } from '@/server/utils/ticket-template';
 
@@ -319,7 +316,11 @@ export async function generateTicketGroupPdfs(
           ticketSlugVisibleInPdf: true,
           ticketPdfTemplate: true,
         },
-        with: { location: { columns: { address: true } } },
+        with: {
+          location: {
+            columns: { name: true, address: true, googleMapsUrl: true },
+          },
+        },
       },
     },
   });
@@ -359,6 +360,12 @@ export async function generateTicketGroupPdfs(
         instance,
       );
       return {
+        // Lo que necesita el mail de tickets.
+        event: {
+          name: group.event.name,
+          startsAt: group.event.startingDate,
+          location: group.event.location ?? null,
+        },
         ticket: {
           id: ticket.id,
           fullName: ticket.fullName,
@@ -395,16 +402,9 @@ export async function deliverPaidTicketGroup(
 
   const pdfs = await generateTicketGroupPdfs(db, instance, ticketGroupId);
 
-  // De forma secuencial para evitar rate limits
-  for (const pdf of pdfs) {
-    await sendMailService(instance, {
-      eventName: group.event.name,
-      receiver: pdf.ticket.mail,
-      subject: `¡Llegaron tus tickets para ${group.event.name}!`,
-      body: generateTicketEmailBody(instance, group.event.name),
-      attatchments: [pdf.pdf.blob],
-    });
-  }
+  await sendTicketGroupMails(instance, pdfs, {
+    subject: `¡Llegaron tus tickets para ${group.event.name}!`,
+  });
 
   if (group.event.emailNotification) {
     await sendNotificationService(db, instance, {

@@ -5,12 +5,11 @@ import { TRPCError } from '@trpc/server';
 import { getCurrentRequestContext } from '@/server/instance/resolve-request-context';
 import { logger } from '@/server/observability/logger';
 import { type RouterInputs } from '@/server/routers/app';
-import { generateTicketEmailBody } from '@/server/services/mail';
+import { sendTicketGroupMails } from '@/server/emails/tickets';
 import { trpc } from '@/server/trpc/server';
 
 export type EmitTicketResult =
-  | { ok: true }
-  | { ok: false; overQuota: boolean; message: string };
+  { ok: true } | { ok: false; overQuota: boolean; message: string };
 
 export async function emitTicket(
   ticket: RouterInputs['emittedTickets']['create'],
@@ -43,16 +42,12 @@ export async function emitTicket(
   );
   const pdf = pdfs.find((p) => p.ticket.id === ticketCreated.id) ?? pdfs[0];
 
-  const event = await trpc.events.getById(ticket.eventId);
   const { instance } = await getCurrentRequestContext();
 
   try {
-    await trpc.mail.send({
-      eventName: event.name,
-      receiver: pdf.ticket.mail,
-      subject: `Llegaron tus tickets para ${event.name}!`,
-      body: generateTicketEmailBody(instance, event.name),
-      attatchments: [pdf.pdf.blob],
+    // El permiso ya lo pidió `emittedTickets.create`.
+    await sendTicketGroupMails(instance, [pdf], {
+      subject: `¡Llegó tu ticket para ${pdf.event.name}!`,
     });
   } catch (error) {
     logger.error('Unable to send emitted ticket email', {

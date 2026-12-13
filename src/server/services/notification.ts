@@ -7,6 +7,7 @@ import type { Db } from '@/drizzle';
 import { ticketGroup as ticketGroupSchema } from '@/drizzle/schema';
 import { formatCurrency } from '@/lib/utils';
 import { logger } from '@/server/observability/logger';
+import { generateSaleNotificationEmail } from '@/server/emails/messages';
 import { sendMailWithoutAttachments } from '@/server/services/mail';
 import { retryWithBackoff } from '@/server/utils/retry';
 
@@ -31,6 +32,7 @@ export async function sendNotificationService(
           eventXorganizers: true,
         },
       },
+      emittedTickets: { columns: { fullName: true }, limit: 1 },
       ticketTypePerGroups: {
         with: {
           ticketType: {
@@ -51,21 +53,25 @@ export async function sendNotificationService(
       );
   }
 
-  const ticketTypeText = ticketGroup?.ticketTypePerGroups
-    .map(
-      (ticketType) =>
-        `${ticketType.amount} tickets de ${ticketType.ticketType.name}`,
-    )
-    .join(', ');
-
-  const bodyText = `Se han vendido tickets para ${eventName}. ${ticketTypeText}. El monto total recaudado es de ${formatCurrency(Number(ticketGroup?.totalAmount ?? 0))}. Para más información, ingresá a la plataforma.`;
+  const saleEmail = await generateSaleNotificationEmail(instance, {
+    eventName,
+    ticketLines:
+      ticketGroup?.ticketTypePerGroups.map(
+        (ticketType) => `${ticketType.amount} × ${ticketType.ticketType.name}`,
+      ) ?? [],
+    total: formatCurrency(Number(ticketGroup?.totalAmount ?? 0)),
+    buyerName: ticketGroup?.emittedTickets[0]?.fullName ?? null,
+    salesUrl: ticketGroup
+      ? `${instance.publicUrl}/admin/event/${ticketGroup.event.slug}#purchases`
+      : null,
+  });
 
   const result = await retryWithBackoff(
     async () =>
       await sendMailWithoutAttachments(instance, {
         to: email,
         subject: `Ticket vendido - ${eventName}`,
-        body: bodyText,
+        ...saleEmail,
       }),
     3, // intentos máximos
     2000, // segundos de delay
