@@ -15,6 +15,7 @@ import {
   emittedTicket,
   emittedTicketScan,
   event,
+  type paymentMethod,
   ticketGroup,
   ticketType,
   user,
@@ -209,6 +210,7 @@ export type NightMetrics = {
 
 type TicketKind = 'valid' | 'organizer' | 'unpaid';
 type DbTx = Parameters<Parameters<Db['transaction']>[0]>[0];
+export type PaymentMethod = (typeof paymentMethod.enumValues)[number];
 
 const ticketKind = sql<TicketKind>`case
   when ${ticketGroup.isOrganizerGroup} then 'organizer'
@@ -957,6 +959,9 @@ export type NightReport = {
    * - Por tipo: ver "Recaudado por tipo" arriba (precio actual de cada tipo).
    *   `withoutTickets` es lo de compras pagadas que ya no tienen entradas
    *   (la suma de `raisedUnallocated`).
+   * - `byMethod`: por el medio con que se cobró (Mercado Pago, PayPal...), de
+   *   mayor a menor, sin los que suman $0; `method` null son compras viejas
+   *   sin el dato. Suma exactamente `raised`.
    */
   money: {
     raised: number;
@@ -964,6 +969,11 @@ export type NightReport = {
     paidTickets: number;
     withoutTickets: number;
     byDay: { day: string; raised: number; purchases: number }[];
+    byMethod: {
+      method: PaymentMethod | null;
+      raised: number;
+      purchases: number;
+    }[];
   };
   /** Entradas de la noche por el día (en Argentina) en que se sacaron. */
   ticketsByDay: (NightMetricsCount & { day: string })[];
@@ -1109,6 +1119,16 @@ async function computeNightReport(
     .where(paidGroup)
     .groupBy(sql`1`)
     .orderBy(sql`1`);
+  // Y por el medio con que se cobró.
+  const moneyByMethod = await tx
+    .select({
+      method: ticketGroup.paymentMethod,
+      raised: sql<string>`coalesce(sum(${ticketGroup.totalAmount}), 0)`,
+      purchases: count,
+    })
+    .from(ticketGroup)
+    .where(paidGroup)
+    .groupBy(ticketGroup.paymentMethod);
   const [{ paidTypes }] = await tx
     .select({
       paidTypes: sql<number>`(count(*) filter (where ${ticketType.price} > 0))::int`,
@@ -1160,6 +1180,7 @@ async function computeNightReport(
     timing,
     demographicRows,
     moneyByDay,
+    moneyByMethod,
     hasPaidTypes: paidTypes > 0,
     repeat: { people: people.length, returning },
   });
@@ -1208,6 +1229,11 @@ type ReportRows = {
     entered: number;
   }[];
   moneyByDay: { day: string; raised: string; purchases: number }[];
+  moneyByMethod: {
+    method: PaymentMethod | null;
+    raised: string;
+    purchases: number;
+  }[];
   hasPaidTypes: boolean;
   repeat: NightReport['repeat'];
 };
@@ -1334,6 +1360,15 @@ export function buildNightReport(rows: ReportRows): NightReport {
         raised: Number(row.raised),
         purchases: row.purchases,
       })),
+      byMethod: rows.moneyByMethod
+        .map((row) => ({
+          method: row.method,
+          raised: Number(row.raised),
+          purchases: row.purchases,
+        }))
+        // Un medio que no cobró nada (compras pagas de $0) no aporta al desglose.
+        .filter((row) => row.raised > 0)
+        .sort((a, b) => b.raised - a.raised),
     },
     ticketsByDay: [...days.entries()]
       .map(([day, value]) => ({ day, ...value }))

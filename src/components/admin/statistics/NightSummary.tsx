@@ -49,6 +49,7 @@ import {
   paceOf,
 } from '@/lib/night-stats';
 import { cn } from '@/lib/utils';
+import { withdrawalPaymentMethodLabel } from '@/lib/withdrawal';
 import { type RouterOutputs } from '@/server/routers/app';
 import { trpc } from '@/server/trpc/client';
 
@@ -640,6 +641,23 @@ function MoneySection({
           }
         />
       </div>
+      {money.byMethod.length > 0 && (
+        <div className='flex flex-col gap-2'>
+          <h3 className='text-sm font-medium text-gray-900'>
+            Cobrado por medio de pago
+          </h3>
+          <ShareList
+            rows={money.byMethod.map((row) => ({
+              key: row.method ?? 'none',
+              label: `${withdrawalPaymentMethodLabel(row.method)} · ${formatCount(row.purchases)} ${row.purchases === 1 ? 'compra' : 'compras'}`,
+              value: row.raised,
+              muted: row.method === null,
+            }))}
+            total={money.raised}
+            formatValue={formatMoney}
+          />
+        </div>
+      )}
       {money.byDay.length > 0 ? (
         <div className='flex flex-col gap-2'>
           <h3 className='text-sm font-medium text-gray-900'>Cobrado por día</h3>
