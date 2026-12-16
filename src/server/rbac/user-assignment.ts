@@ -83,6 +83,17 @@ export function canGrantPermissions(
   );
 }
 
+/**
+ * El rol Organizador de sistema lo puede dar quien gestiona organizadores,
+ * aunque el admin le haya sumado permisos que ese actor no tiene: lo que
+ * incluye lo decide el admin, no quien lo asigna. Sin esto, un permiso nuevo
+ * en Organizador (p. ej. sorteos) dejaba a los jefes sin poder crear ni editar
+ * organizadores. Los demás roles siguen sin poder dar más de lo que uno tiene.
+ */
+export function isBaseOrganizerRole(accessRoleId: string | null | undefined) {
+  return accessRoleId === SYSTEM_ACCESS_ROLE_IDS.ORGANIZER;
+}
+
 export async function resolveAccessRole(db: Db, accessRoleId: string) {
   const row = await db.query.accessRole.findFirst({
     where: eq(accessRole.id, accessRoleId),
@@ -142,7 +153,10 @@ export async function assertCanAssignRole(
     throw forbidden('No tenés permiso para elegir el rol de los organizadores');
   }
 
-  if (!canGrantPermissions(ctx.access, resolved.permissions)) {
+  if (
+    !isBaseOrganizerRole(resolved.id) &&
+    !canGrantPermissions(ctx.access, resolved.permissions)
+  ) {
     throw forbidden(
       `No podés asignar el rol "${resolved.name}" porque incluye permisos que no tenés`,
     );
@@ -192,7 +206,11 @@ export async function assertCanManageUser(
     throw forbidden('No tenés acceso a este organizador');
   }
 
-  if (!isSelf && !canGrantPermissions(ctx.access, targetPermissions)) {
+  if (
+    !isSelf &&
+    !isBaseOrganizerRole(target.accessRoleId) &&
+    !canGrantPermissions(ctx.access, targetPermissions)
+  ) {
     throw forbidden(
       'No podés modificar a un usuario con permisos que vos no tenés',
     );

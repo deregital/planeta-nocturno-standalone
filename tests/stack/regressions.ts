@@ -18,6 +18,7 @@ import { Client, Pool } from 'pg';
 import { createDb, type Db } from '@/drizzle';
 
 import { mapEventOrganizersToSchema } from '@/lib/event-organizers';
+import { SYSTEM_ACCESS_ROLE_IDS } from '@/lib/rbac/permissions';
 import { loadUserAccess } from '@/server/rbac/access';
 import { appRouter } from '@/server/routers/app';
 import { createManyTicketSchema } from '@/server/schemas/emitted-tickets';
@@ -1809,6 +1810,81 @@ async function main() {
         changed.length === 0,
         `${changed.length} grupos quedaron con otra cantidad que sus códigos: ${changed.map((id) => `${id.slice(0, 4)} ${driftBefore.get(id)}→${driftAfter.get(id)}`).join(', ')}`,
       );
+    },
+  );
+
+  await check(
+    'ROL-ORGA',
+    'un permiso nuevo en el rol Organizador no deja al jefe sin crear ni editar organizadores',
+    async () => {
+      // El admin le suma al rol Organizador un permiso que el jefe no tiene.
+      const ORGANIZER_ROLE = SYSTEM_ACCESS_ROLE_IDS.ORGANIZER;
+      const extra = 'tickets:raffle';
+      const { rowCount: added } = await raw.query(
+        `INSERT INTO "accessRolePermission" ("roleId", permission)
+         SELECT $1, $2 WHERE NOT EXISTS (
+           SELECT 1 FROM "accessRolePermission" WHERE "roleId" = $1 AND permission = $2)`,
+        [ORGANIZER_ROLE, extra],
+      );
+      const jefeId = users.get('jefe')!.id;
+      const name = `rol-orga-${Date.now()}`;
+      try {
+        const jefe = callerFor('jefe');
+        const jefeAccess = await loadUserAccess(db, jefeId);
+        assert(
+          !jefeAccess?.permissions.includes(extra),
+          `el jefe del seed ya tiene ${extra}: la prueba no prueba nada`,
+        );
+
+        const assignable = await jefe.accessRole.getAssignable({
+          kind: 'organizer',
+        });
+        assert(
+          assignable.some((role) => role.id === ORGANIZER_ROLE),
+          'el rol Organizador no aparece para elegir',
+        );
+
+        const created = await jefe.user.create({
+          name,
+          password: 'abcd1234',
+          email: `${name}@prueba.pn.test`,
+          fullName: 'Rol Orga',
+          role: 'ORGANIZER',
+          gender: 'male',
+          phoneNumber: '+5491122334455',
+          dni: String(Date.now()).slice(-8),
+          birthDate: '1995-05-05',
+          instagram: null,
+          chiefOrganizerId: null,
+          accessRoleId: null,
+        } as never);
+        assert(
+          created.chiefOrganizerId === jefeId,
+          'el organizador nuevo no quedó en el equipo del jefe',
+        );
+
+        await jefe.user.update({
+          id: created.id,
+          name,
+          email: `${name}@prueba.pn.test`,
+          fullName: 'Rol Orga Editado',
+          role: 'ORGANIZER',
+          gender: 'male',
+          phoneNumber: '+5491122334455',
+          dni: created.dni,
+          birthDate: '1995-05-05',
+          instagram: null,
+          accessRoleId: ORGANIZER_ROLE,
+        } as never);
+      } finally {
+        await raw.query('DELETE FROM "user" WHERE name = $1', [name]);
+        if (added) {
+          await raw.query(
+            `DELETE FROM "accessRolePermission" WHERE "roleId" = $1 AND permission = $2`,
+            [ORGANIZER_ROLE, extra],
+          );
+        }
+      }
     },
   );
 
