@@ -30,6 +30,7 @@
     "test:contact-vcard": "node --import tsx --test tests/contact-vcard.test.ts",
     "test:contact-card-qr": "node --import tsx --test tests/contact-card-qr.test.ts",
     "test:link-preview": "node --conditions=react-server --import tsx --test tests/link-preview.test.ts",
+    "test:tenant-database-name": "node --conditions=react-server --import tsx --test tests/tenant-database-name.test.ts",
     "test:my-guests": "node --import tsx --test tests/my-guests.test.ts",
     "test:withdrawal": "node --conditions=react-server --import tsx --test tests/withdrawal.test.ts",
     "test:control-kpis": "node --conditions=react-server --import tsx --test tests/control-kpis.test.ts",
