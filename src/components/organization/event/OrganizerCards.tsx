@@ -23,6 +23,111 @@ interface OrganizerCardsProps {
   codeShares?: Record<string, { unused: number; shared: number }>;
 }
 
+/** Ancho de un tramo de la barra, sobre el total de tickets del organizador. */
+function share(count: number, total: number) {
+  return total > 0 ? `${Math.min(100, (count / total) * 100)}%` : '0%';
+}
+
+/**
+ * Lo emitido en grande y una barra partida: emitidos, y si hay datos de
+ * códigos, los compartidos que nadie usó todavía y los sin compartir.
+ */
+function OrganizerProgress({
+  emitted,
+  total,
+  percent,
+  codes,
+}: {
+  emitted: number;
+  total: number;
+  percent: number;
+  codes?: { unused: number; shared: number };
+}) {
+  const shared = codes ? Math.min(codes.shared, codes.unused) : 0;
+  const notShared = codes ? codes.unused - shared : 0;
+  const segments = [
+    {
+      key: 'emitted',
+      count: emitted,
+      label: 'emitidos',
+      className: 'bg-accent',
+    },
+    ...(codes
+      ? [
+          {
+            key: 'shared',
+            count: shared,
+            label: 'compartidos',
+            className: 'bg-accent/45',
+          },
+          {
+            key: 'notShared',
+            count: notShared,
+            label: 'sin compartir',
+            className: 'bg-accent/15 ring-1 ring-inset ring-accent/20',
+          },
+        ]
+      : []),
+  ];
+
+  return (
+    <div className='flex flex-col gap-2'>
+      <div className='flex items-baseline justify-between gap-3'>
+        <p className='text-accent tabular-nums'>
+          <span className='text-3xl font-bold'>{formatCount(emitted)}</span>
+          <span className='text-base text-muted-foreground'>
+            {' '}
+            / {formatCount(total)}
+          </span>
+        </p>
+        <span className='text-sm font-medium tabular-nums text-muted-foreground'>
+          {formatPercent(percent)}
+        </span>
+      </div>
+      <div
+        role='img'
+        aria-label={segments
+          .map((segment) => `${segment.count} ${segment.label}`)
+          .join(', ')}
+        className='flex h-2 w-full overflow-hidden rounded-full bg-accent/15'
+      >
+        {segments
+          .filter((segment) => segment.key !== 'notShared')
+          .map((segment) => (
+            <div
+              key={segment.key}
+              className={cn('h-full', segment.className)}
+              style={{ width: share(segment.count, total) }}
+            />
+          ))}
+      </div>
+      {codes ? (
+        <ul className='flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground'>
+          {segments.map((segment) => (
+            <li key={segment.key} className='flex items-center gap-1.5'>
+              <span
+                aria-hidden
+                className={cn(
+                  'size-2 shrink-0 rounded-full',
+                  segment.className,
+                )}
+              />
+              <span className='tabular-nums'>
+                <span className='font-semibold text-accent'>
+                  {formatCount(segment.count)}
+                </span>{' '}
+                {segment.label}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className='text-xs text-muted-foreground'>tickets emitidos</p>
+      )}
+    </div>
+  );
+}
+
 export function OrganizerCards({
   event,
   onOrganizerClick,
@@ -75,18 +180,16 @@ export function OrganizerCards({
                     )}
                     {organizer.fullName}
                   </h3>
-                  <p className='text-sm text-muted-foreground tabular-nums'>
-                    {formatCount(organizer.emittedCount)} de{' '}
-                    {formatCount(organizer.maxEmitible)} (
-                    {formatPercent(organizer.emissionPercent)}) tickets emitidos
-                  </p>
-                  {codeShares && (
-                    <p className='text-sm text-muted-foreground tabular-nums'>
-                      {formatCount(codeShares[organizer.id]?.shared ?? 0)} de{' '}
-                      {formatCount(codeShares[organizer.id]?.unused ?? 0)}{' '}
-                      códigos compartidos
-                    </p>
-                  )}
+                  <OrganizerProgress
+                    emitted={organizer.emittedCount}
+                    total={organizer.maxEmitible}
+                    percent={organizer.emissionPercent}
+                    codes={
+                      codeShares
+                        ? (codeShares[organizer.id] ?? { unused: 0, shared: 0 })
+                        : undefined
+                    }
+                  />
                 </div>
               </CardContent>
             </Card>
