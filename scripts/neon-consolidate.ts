@@ -1,8 +1,15 @@
 /**
  * Mudanza de las bases de una plataforma a otro proyecto de Neon (el
- * compartido). Guía completa: docs/neon-un-solo-proyecto.md.
+ * compartido), una plataforma por vez y fuera de noches de evento.
  *
  *   npm run neon:consolidate -- <comando> --plan <archivo.json> [opciones]
+ *
+ * Ejemplo (plataforma con productoras; sin --tenant-prefix, una sola base):
+ *   npm run neon:consolidate -- plan --platform zona-norte-tickets --main neondb \
+ *     --main-target control_zonanorte --tenant-prefix zn_ --out zn.json
+ *
+ * Después de copy se cambian en Vercel las variables que imprime y se
+ * redespliega; el origen queda en sólo lectura como vuelta atrás.
  *
  * Comandos, en el orden en que se usan:
  *   plan      arma el archivo con las bases a mudar y su nombre nuevo
