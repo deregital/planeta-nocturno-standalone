@@ -7,6 +7,7 @@ export const CONTROL_PERMISSIONS = [
   'tenants:activate',
   'tenants:recycle',
   'tenants:restore',
+  'tenants:delete',
   'admins:read',
   'admins:create',
   'admins:update',
@@ -28,6 +29,7 @@ export const CONTROL_PERMISSION_LABELS: Record<ControlPermission, string> = {
   'tenants:activate': 'Reactivar plataformas',
   'tenants:recycle': 'Enviar a papelera',
   'tenants:restore': 'Restaurar de papelera',
+  'tenants:delete': 'Eliminar definitivamente',
   'admins:read': 'Ver usuarios',
   'admins:create': 'Crear usuarios',
   'admins:update': 'Editar usuarios',
@@ -49,6 +51,7 @@ export const LIFECYCLE_PERMISSIONS = {
   activate: 'tenants:activate',
   recycle: 'tenants:recycle',
   restore: 'tenants:restore',
+  delete: 'tenants:delete',
 } as const satisfies Record<string, ControlPermission>;
 
 export function isControlPermission(value: string): value is ControlPermission {

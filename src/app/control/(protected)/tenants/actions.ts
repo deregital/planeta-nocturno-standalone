@@ -1,11 +1,13 @@
 'use server';
 
+import { randomUUID } from 'node:crypto';
+
 import { and, eq, isNotNull, isNull, ne } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
 import { getControlDb } from '@/db/control/client';
-import { tenants } from '@/db/control/schema';
+import { tenants, tenantSlugAliases } from '@/db/control/schema';
 import { LIFECYCLE_PERMISSIONS } from '@/lib/control/permissions';
 import { requirePermission } from '@/server/control/can-manage-tenants';
 import { logger } from '@/server/observability/logger';
@@ -16,7 +18,12 @@ import {
 } from '@/server/control/custom-id';
 import { tenantMetadataSchema } from '@/server/schemas/control-tenant';
 import { tenantVisibilityFilter } from '@/server/control/tenant-access';
+import { closeTenantDb } from '@/server/instance/get-instance-db';
 import { invalidateTenantLookups } from '@/server/instance/resolve-instance';
+import {
+  buildDeletedTenantDatabaseName,
+  renameTenantDatabase,
+} from '@/server/neon/get-database-url';
 
 const lifecycleSchema = z.object({
   tenantId: z.coerce.number().int().positive(),
@@ -24,12 +31,7 @@ const lifecycleSchema = z.object({
 });
 
 export type TenantLifecycleStatus =
-  | 'provisioning'
-  | 'active'
-  | 'suspended'
-  | 'failed'
-  | 'deleting'
-  | 'deleted';
+  'provisioning' | 'active' | 'suspended' | 'failed' | 'deleting' | 'deleted';
 
 export type TenantLifecycleState = { error?: string };
 
@@ -164,10 +166,6 @@ export async function updateTenantLifecycle(
 
   const { tenantId, operation } = validation.data;
 
-  if (operation === 'delete') {
-    return { error: 'La eliminación definitiva no está disponible por ahora' };
-  }
-
   const lifecyclePermission = LIFECYCLE_PERMISSIONS[operation];
   const authz = await requirePermission(lifecyclePermission);
   if (!authz.ok) {
@@ -293,8 +291,98 @@ export async function updateTenantLifecycle(
     }
   }
 
+  if (operation === 'delete') {
+    const error = await deleteRecycledTenant(tenant);
+    if (error) {
+      revalidatePath('/trash');
+      return { error };
+    }
+  }
+
   invalidateTenantLookups();
   revalidatePath('/');
   revalidatePath('/trash');
   return {};
+}
+
+/**
+ * Sólo desde la papelera. Deja la fila como `deleted` (los listados ya la
+ * filtran), libera subdominio e ID personalizable, y renombra la base a
+ * `*_deleted` en vez de borrarla: si fue un error, se recupera a mano en Neon.
+ */
+async function deleteRecycledTenant(tenant: {
+  id: number;
+  slug: string;
+  status: TenantLifecycleStatus;
+  databaseName: string | null;
+  deletedAt: Date | null;
+}): Promise<string | null> {
+  if (!tenant.deletedAt || tenant.status !== 'suspended') {
+    return 'Sólo se pueden eliminar plataformas que están en la papelera';
+  }
+
+  const db = getControlDb();
+  const [claimed] = await db
+    .update(tenants)
+    .set({ status: 'deleting', updatedAt: new Date() })
+    .where(
+      and(
+        eq(tenants.id, tenant.id),
+        eq(tenants.status, 'suspended'),
+        isNotNull(tenants.deletedAt),
+      ),
+    )
+    .returning({ id: tenants.id });
+  if (!claimed) return 'La plataforma ya no está en la papelera';
+  invalidateTenantLookups();
+
+  try {
+    const deletedDatabaseName = tenant.databaseName
+      ? buildDeletedTenantDatabaseName(tenant.databaseName)
+      : null;
+
+    if (tenant.databaseName && deletedDatabaseName) {
+      await closeTenantDb(tenant.databaseName);
+      await renameTenantDatabase(tenant.databaseName, deletedDatabaseName);
+    }
+
+    await db.transaction(async (tx) => {
+      await tx
+        .delete(tenantSlugAliases)
+        .where(eq(tenantSlugAliases.tenantId, tenant.id));
+      await tx
+        .update(tenants)
+        .set({
+          slug: buildDeletedTenantSlug(tenant.id, tenant.slug),
+          customId: null,
+          status: 'deleted',
+          databaseName: deletedDatabaseName,
+          updatedAt: new Date(),
+        })
+        .where(eq(tenants.id, tenant.id));
+    });
+  } catch (error) {
+    logger.error('Unable to delete tenant', { tenantId: tenant.id, error });
+    // Vuelve a la papelera para poder reintentar: el renombre de la base es
+    // idempotente si ya se había hecho.
+    await db
+      .update(tenants)
+      .set({ status: 'suspended', updatedAt: new Date() })
+      .where(and(eq(tenants.id, tenant.id), eq(tenants.status, 'deleting')))
+      .catch((revertError) => {
+        logger.error('Unable to return tenant to the trash', {
+          tenantId: tenant.id,
+          error: revertError,
+        });
+      });
+    return 'No se pudo eliminar la plataforma. Probá de nuevo.';
+  }
+
+  return null;
+}
+
+function buildDeletedTenantSlug(tenantId: number, slug: string) {
+  const prefix = `deleted-${tenantId}-`;
+  const suffix = `-${randomUUID().slice(0, 8)}`;
+  return `${prefix}${slug.slice(0, 63 - prefix.length - suffix.length)}${suffix}`;
 }
