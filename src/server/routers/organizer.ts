@@ -1,5 +1,5 @@
 import { TRPCError } from '@trpc/server';
-import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import {
@@ -97,6 +97,36 @@ export const organizerRouter = router({
         });
       }
       return guests;
+    }),
+  /**
+   * Por organizador del equipo del jefe: códigos sin usar (`unused`) y,
+   * de esos, cuántos ya compartió (`shared`). Sólo su equipo, sin él.
+   */
+  getTeamCodeShares: permissionProcedure('organizer:team')
+    .input(eventSchema.shape.id)
+    .query(async ({ ctx, input }) => {
+      const rows = await ctx.db
+        .select({
+          organizerId: ticketXorganizer.organizerId,
+          unused: sql<number>`cast(count(*) filter (where ${ticketXorganizer.ticketId} is null) as int)`,
+          shared: sql<number>`cast(count(*) filter (where ${ticketXorganizer.ticketId} is null and ${ticketXorganizer.shared}) as int)`,
+        })
+        .from(ticketXorganizer)
+        .innerJoin(user, eq(user.id, ticketXorganizer.organizerId))
+        .where(
+          and(
+            eq(ticketXorganizer.eventId, input),
+            eq(user.chiefOrganizerId, ctx.session.user.id),
+          ),
+        )
+        .groupBy(ticketXorganizer.organizerId);
+
+      return Object.fromEntries(
+        rows.map((row) => [
+          row.organizerId,
+          { unused: row.unused, shared: row.shared },
+        ]),
+      ) as Record<string, { unused: number; shared: number }>;
     }),
   setCodeSharedWith: permissionProcedure('organizer:invitation_codes')
     .input(

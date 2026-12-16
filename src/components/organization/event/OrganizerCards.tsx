@@ -16,12 +16,18 @@ interface OrganizerCardsProps {
   event: NonNullable<RouterOutputs['events']['getBySlug']>;
   onOrganizerClick?: (payload: OrganizerCardClickPayload) => void;
   chiefOrganizerId?: string;
+  /**
+   * Eventos por invitación, vista del jefe: por organizador, códigos sin usar
+   * y cuántos de esos ya compartió.
+   */
+  codeShares?: Record<string, { unused: number; shared: number }>;
 }
 
 export function OrganizerCards({
   event,
   onOrganizerClick,
   chiefOrganizerId,
+  codeShares,
 }: OrganizerCardsProps) {
   const organizers = useMemo(() => {
     if (chiefOrganizerId) {
@@ -74,6 +80,13 @@ export function OrganizerCards({
                     {formatCount(organizer.maxEmitible)} (
                     {formatPercent(organizer.emissionPercent)}) tickets emitidos
                   </p>
+                  {codeShares && (
+                    <p className='text-sm text-muted-foreground tabular-nums'>
+                      {formatCount(codeShares[organizer.id]?.shared ?? 0)} de{' '}
+                      {formatCount(codeShares[organizer.id]?.unused ?? 0)}{' '}
+                      códigos compartidos
+                    </p>
+                  )}
                 </div>
               </CardContent>
             </Card>
