@@ -52,6 +52,7 @@ rapido() {
   step "lectura de QR de contacto" npm run -s test:contact-card-qr
   step "enlaces del usuario" npm run -s test:link-preview
   step "mis invitados (cuentas)" npm run -s test:my-guests
+  step "nombre de la base por plataforma" npm run -s test:tenant-database-name
 }
 
 levantar_stack() {

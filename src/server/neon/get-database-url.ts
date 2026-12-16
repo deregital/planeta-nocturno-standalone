@@ -48,8 +48,34 @@ export async function getTenantDatabaseUrl(databaseName: string) {
   return connection.uri;
 }
 
-export function buildTenantDatabaseName(tenantId: number, slug: string) {
-  const base = `tenant_${tenantId}_${slug.replaceAll('-', '_')}`;
+const DATABASE_PREFIX_PATTERN = /^[a-z][a-z0-9_]{0,19}$/;
+
+/**
+ * Prefijo de la plataforma en el nombre de las bases nuevas. Varias plataformas
+ * comparten un proyecto de Neon y cada una numera sus productoras desde 1, así
+ * que sin prefijo dos plataformas pedirían la misma base. Vacío en la que llegó
+ * primera al proyecto. Las productoras existentes no cambian: el nombre de su
+ * base está guardado en `tenants.database_name`.
+ */
+export function getTenantDatabasePrefix(
+  value = process.env.TENANT_DATABASE_PREFIX,
+) {
+  const prefix = value?.trim() ?? '';
+  if (!prefix) return '';
+  if (!DATABASE_PREFIX_PATTERN.test(prefix)) {
+    throw new Error(
+      'TENANT_DATABASE_PREFIX: hasta 20 caracteres, minúsculas, números y "_", empezando por letra',
+    );
+  }
+  return prefix.endsWith('_') ? prefix : `${prefix}_`;
+}
+
+export function buildTenantDatabaseName(
+  tenantId: number,
+  slug: string,
+  prefix = getTenantDatabasePrefix(),
+) {
+  const base = `${prefix}tenant_${tenantId}_${slug.replaceAll('-', '_')}`;
   if (base.length <= 63) return base;
 
   const hash = createHash('sha256').update(base).digest('hex').slice(0, 8);
