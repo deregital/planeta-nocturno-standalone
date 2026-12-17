@@ -9,15 +9,22 @@
  *     --main-target control_zonanorte --tenant-prefix zn_ --out zn.json
  *
  * Después de copy se cambian en Vercel las variables que imprime y se
- * redespliega; el origen queda en sólo lectura como vuelta atrás.
+ * redespliega; el origen queda congelado como vuelta atrás.
+ *
+ * Congelar no es "sólo lectura": el pooler de Neon pisa
+ * default_transaction_read_only en cada sesión, así que la app seguiría
+ * escribiendo. freeze le quita el permiso de conectarse al dueño de las bases
+ * (el usuario de la app) y a PUBLIC, y crea un usuario aparte, sólo de lectura,
+ * para copiar. Sus credenciales y los permisos originales quedan en
+ * <plan>.freeze.json, que unfreeze usa para dejar todo como estaba.
  *
  * Comandos, en el orden en que se usan:
  *   plan      arma el archivo con las bases a mudar y su nombre nuevo
  *   check     revisa todo sin cambiar nada (origen, destino, versiones)
- *   freeze    deja el origen en sólo lectura y corta sus conexiones: empieza el corte
+ *   freeze    corta el acceso de la app al origen y sus conexiones: empieza el corte
  *   copy      crea las bases en el destino, copia, renombra en la base de control y verifica
  *   verify    vuelve a comparar filas por tabla y secuencias entre origen y destino
- *   unfreeze  saca el sólo lectura del origen (vuelta atrás)
+ *   unfreeze  le devuelve a la app el acceso al origen (vuelta atrás)
  *   drop-target --confirm <plataforma>
  *             borra del destino las bases del plan, para reintentar una copia
  *             fallida. Nunca después de cambiar las variables en Vercel.
@@ -32,7 +39,8 @@
  *   PG_BIN                carpeta de pg_dump/pg_restore si no están en el PATH
  */
 import { spawn } from 'node:child_process';
-import { readFile, writeFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { Client } from 'pg';
@@ -52,6 +60,10 @@ type Plan = {
 
 const NEON_API_URL = 'https://console.neon.tech/api/v2';
 const NEON_DATABASE_OWNER = 'neondb_owner';
+/** Usuario de lectura que copia el origen mientras está congelado. */
+const READER_ROLE = 'mudanza_lectura';
+/** Base del sistema: siempre accesible, también con las de la app congeladas. */
+const MAINTENANCE_DATABASE = 'postgres';
 const MAX_DATABASE_NAME = 63;
 const DATABASE_NAME_PATTERN = /^[a-z_][a-z0-9_]*$/;
 
@@ -135,6 +147,64 @@ async function withClient<T>(
   }
 }
 
+// ── Origen congelado ─────────────────────────────────────────────────────────
+
+type FreezeState = {
+  reader: string;
+  password: string;
+  /** Quiénes podían conectarse a cada base antes de congelar ("PUBLIC" incluido). */
+  grants: Record<string, string[]>;
+};
+
+function statePath(planFile: string) {
+  return `${planFile}.freeze.json`;
+}
+
+async function readState(planFile: string) {
+  try {
+    return JSON.parse(
+      await readFile(statePath(planFile), 'utf8'),
+    ) as FreezeState;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  }
+}
+
+async function writeState(planFile: string, state: FreezeState) {
+  await writeFile(statePath(planFile), `${JSON.stringify(state, null, 2)}\n`);
+}
+
+/** Conexión de administración al origen, por la base del sistema. */
+function sourceAdmin(source: URL) {
+  return urlFor(source, MAINTENANCE_DATABASE);
+}
+
+/** Lectura del origen: con el usuario de la mudanza si está congelado. */
+function sourceReader(source: URL, state: FreezeState | undefined) {
+  return (database: string) => {
+    const url = new URL(urlFor(source, database));
+    if (state) {
+      url.username = state.reader;
+      url.password = state.password;
+    }
+    return url.toString();
+  };
+}
+
+/** Bases del plan a las que la app (el dueño de cada una) todavía puede entrar. */
+async function openDatabases(source: URL, plan: Plan) {
+  return withClient(sourceAdmin(source), async (client) => {
+    const { rows } = await client.query<{ datname: string }>(
+      `select datname from pg_database
+       where datname = any($1)
+         and has_database_privilege(datdba, oid, 'CONNECT')`,
+      [plan.databases.map((d) => d.source)],
+    );
+    return rows.map((row) => row.datname);
+  });
+}
+
 // ── Plan ─────────────────────────────────────────────────────────────────────
 
 async function readPlan(file: string): Promise<Plan> {
@@ -192,7 +262,7 @@ async function commandPlan(options: Map<string, string | true>) {
   const tenantPrefix = option(options, 'tenant-prefix');
   const out = requiredOption(options, 'out');
 
-  const existing = await listDatabases(urlFor(source, main));
+  const existing = await listDatabases(sourceAdmin(source));
   if (!existing.has(main))
     throw new Error(`No existe la base ${main} en el origen`);
 
@@ -279,18 +349,6 @@ async function serverMajor(connectionString: string) {
   });
 }
 
-async function isFrozen(client: Client, database: string) {
-  const { rows } = await client.query<{ setconfig: string[] | null }>(
-    `select s.setconfig from pg_db_role_setting s
-     join pg_database d on d.oid = s.setdatabase
-     where d.datname = $1 and s.setrole = 0`,
-    [database],
-  );
-  return (rows[0]?.setconfig ?? []).includes(
-    'default_transaction_read_only=on',
-  );
-}
-
 function binary(name: 'pg_dump' | 'pg_restore') {
   const folder = process.env.PG_BIN;
   return folder ? path.join(folder, name) : name;
@@ -318,15 +376,16 @@ function run(command: string, args: string[]) {
 
 // ── check ────────────────────────────────────────────────────────────────────
 
-async function commandCheck(plan: Plan) {
+async function commandCheck(plan: Plan, planFile: string) {
   const source = directUrl('SOURCE_DATABASE_URL');
   const target = directUrl('TARGET_DATABASE_URL');
   const problems: string[] = [];
-  const first = plan.databases[0].source;
+  const state = await readState(planFile);
+  const read = sourceReader(source, state);
 
   const [sourceMajor, targetMajor, dumpMajor, restoreMajor] = await Promise.all(
     [
-      serverMajor(urlFor(source, first)),
+      serverMajor(sourceAdmin(source)),
       serverMajor(target.toString()),
       toolMajor('pg_dump'),
       toolMajor('pg_restore'),
@@ -342,10 +401,11 @@ async function commandCheck(plan: Plan) {
   if (targetMajor < sourceMajor)
     problems.push('el destino es más viejo que el origen');
 
-  const sourceDatabases = await listDatabases(urlFor(source, first));
+  const sourceDatabases = await listDatabases(sourceAdmin(source));
   const targetDatabases = await listDatabases(target.toString());
+  const open = new Set(await openDatabases(source, plan));
 
-  await withClient(urlFor(source, first), async (client) => {
+  await withClient(read(MAINTENANCE_DATABASE), async (client) => {
     for (const database of plan.databases) {
       if (!sourceDatabases.has(database.source)) {
         problems.push(`no existe ${database.source} en el origen`);
@@ -357,9 +417,7 @@ async function commandCheck(plan: Plan) {
                  where datname = $1 and pid <> pg_backend_pid())::text as sessions`,
         [database.source],
       );
-      const frozen = (await isFrozen(client, database.source))
-        ? ', en sólo lectura'
-        : '';
+      const frozen = open.has(database.source) ? '' : ', congelada';
       console.log(
         `  ${database.source} → ${database.target}: ${rows[0].size}, ${rows[0].sessions} conexiones${frozen}`,
       );
@@ -371,7 +429,7 @@ async function commandCheck(plan: Plan) {
 
   const control = plan.databases.find((d) => d.role === 'control');
   if (control && sourceDatabases.has(control.source)) {
-    await withClient(urlFor(source, control.source), async (client) => {
+    await withClient(read(control.source), async (client) => {
       for (const tenant of plan.databases.filter((d) => d.role === 'tenant')) {
         const { rowCount } = await client.query(
           'select 1 from tenants where database_name = $1',
@@ -398,40 +456,120 @@ async function commandCheck(plan: Plan) {
 
 // ── freeze / unfreeze ────────────────────────────────────────────────────────
 
-async function commandFreeze(plan: Plan, freeze: boolean) {
+async function commandFreeze(plan: Plan, planFile: string) {
   const source = directUrl('SOURCE_DATABASE_URL');
-  await withClient(urlFor(source, plan.databases[0].source), async (client) => {
-    // Esta conexión entra a una base que puede estar ya en sólo lectura.
-    await client.query('set default_transaction_read_only = off');
+  const previous = await readState(planFile);
+  const state: FreezeState = {
+    reader: READER_ROLE,
+    password: previous?.password ?? randomBytes(24).toString('base64url'),
+    grants: previous?.grants ?? {},
+  };
+
+  await withClient(sourceAdmin(source), async (client) => {
+    const { rowCount } = await client.query(
+      'select 1 from pg_roles where rolname = $1',
+      [state.reader],
+    );
+    await client.query(
+      `${rowCount ? 'alter' : 'create'} role ${quoteIdent(state.reader)} login password '${state.password}'`,
+    );
+    await client.query(`grant pg_read_all_data to ${quoteIdent(state.reader)}`);
+    // Antes de quitar permisos: si algo se corta acá, unfreeze sabe qué devolver.
+    await writeState(planFile, state);
+
     for (const { source: database } of plan.databases) {
-      await client.query(
-        freeze
-          ? `alter database ${quoteIdent(database)} set default_transaction_read_only = on`
-          : `alter database ${quoteIdent(database)} reset default_transaction_read_only`,
-      );
-      if (!freeze) {
-        console.log(`  ${database}: vuelve a aceptar escrituras`);
-        continue;
+      if (!state.grants[database]) {
+        const { rows } = await client.query<{ grantee: string }>(
+          `select coalesce(nullif(a.grantee, 0)::regrole::text, 'PUBLIC') as grantee
+           from pg_database d,
+                aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a
+           where d.datname = $1 and a.privilege_type = 'CONNECT'`,
+          [database],
+        );
+        state.grants[database] = rows
+          .map((row) => row.grantee)
+          .filter(
+            (grantee) =>
+              grantee !== quoteIdent(state.reader) && grantee !== state.reader,
+          );
+        await writeState(planFile, state);
       }
-      // Las conexiones abiertas no toman el cambio: se cortan para que la app
-      // se reconecte ya en sólo lectura.
-      const { rows } = await client.query<{ ok: boolean | null }>(
-        `select pg_terminate_backend(pid) as ok from pg_stat_activity
-         where datname = $1 and pid <> pg_backend_pid()`,
-        [database],
+
+      await client.query(
+        `grant connect on database ${quoteIdent(database)} to ${quoteIdent(state.reader)}`,
       );
-      const failed = rows.filter((row) => !row.ok).length;
+      for (const grantee of state.grants[database]) {
+        await client.query(
+          `revoke connect on database ${quoteIdent(database)} from ${grantee}`,
+        );
+      }
+      const { rows: killed } = await client.query<{ ok: boolean | null }>(
+        `select pg_terminate_backend(pid) as ok from pg_stat_activity
+         where datname = $1 and usename <> $2`,
+        [database, state.reader],
+      );
+      const failed = killed.filter((row) => !row.ok).length;
       console.log(
-        `  ${database}: sólo lectura, ${rows.length - failed} conexiones cortadas` +
+        `  ${database}: congelada, ${killed.length - failed} conexiones cortadas` +
           (failed ? `, ${failed} sin cortar` : ''),
       );
       if (failed) {
         console.warn(
-          '    ! Quedaron conexiones abiertas que todavía pueden escribir: reiniciá el cómputo del origen en Neon antes de copiar.',
+          '    ! Quedaron conexiones abiertas: reiniciá el cómputo del origen en Neon antes de copiar.',
         );
       }
     }
   });
+
+  // Prueba de que la app ya no entra: el usuario de SOURCE_DATABASE_URL es el suyo.
+  const stillOpen = await openDatabases(source, plan);
+  for (const { source: database } of plan.databases) {
+    try {
+      await withClient(urlFor(source, database), async () => undefined);
+      stillOpen.push(database);
+    } catch {
+      // Esperado: permiso de conexión denegado.
+    }
+  }
+  if (stillOpen.length > 0) {
+    process.exitCode = 1;
+    throw new Error(
+      `La app todavía puede entrar a: ${[...new Set(stillOpen)].join(', ')}. No copies: corré unfreeze y revisá los permisos.`,
+    );
+  }
+  console.log('La app ya no puede conectarse al origen.');
+}
+
+async function commandUnfreeze(plan: Plan, planFile: string) {
+  const source = directUrl('SOURCE_DATABASE_URL');
+  const state = await readState(planFile);
+  if (!state) {
+    throw new Error(
+      `No hay un freeze registrado para este plan (${statePath(planFile)})`,
+    );
+  }
+
+  await withClient(sourceAdmin(source), async (client) => {
+    for (const { source: database } of plan.databases) {
+      for (const grantee of state.grants[database] ?? []) {
+        await client.query(
+          `grant connect on database ${quoteIdent(database)} to ${grantee}`,
+        );
+      }
+      await client.query(
+        `revoke connect on database ${quoteIdent(database)} from ${quoteIdent(state.reader)}`,
+      );
+      // Restos del freeze anterior (sólo lectura), por si quedó alguno.
+      await client.query(
+        `alter database ${quoteIdent(database)} reset default_transaction_read_only`,
+      );
+      console.log(`  ${database}: la app vuelve a tener acceso`);
+    }
+    await client.query(`drop role if exists ${quoteIdent(state.reader)}`);
+  });
+
+  await rm(statePath(planFile));
+  console.log('El origen quedó como antes del freeze.');
 }
 
 // ── copy ─────────────────────────────────────────────────────────────────────
@@ -590,26 +728,22 @@ async function renameTenantDatabases(target: URL, plan: Plan) {
   );
 }
 
-async function commandCopy(plan: Plan, options: Map<string, string | true>) {
+async function commandCopy(
+  plan: Plan,
+  planFile: string,
+  options: Map<string, string | true>,
+) {
   const source = directUrl('SOURCE_DATABASE_URL');
   const target = directUrl('TARGET_DATABASE_URL');
+  const read = sourceReader(source, await readState(planFile));
 
-  if (!(await commandCheck(plan))) return;
+  if (!(await commandCheck(plan, planFile))) return;
 
   if (!options.has('allow-writes')) {
-    const unfrozen = await withClient(
-      urlFor(source, plan.databases[0].source),
-      async (client) => {
-        const pending: string[] = [];
-        for (const { source: database } of plan.databases) {
-          if (!(await isFrozen(client, database))) pending.push(database);
-        }
-        return pending;
-      },
-    );
+    const unfrozen = await openDatabases(source, plan);
     if (unfrozen.length > 0) {
       throw new Error(
-        `Estas bases todavía aceptan escrituras: ${unfrozen.join(', ')}. Corré freeze primero (o --allow-writes en un ensayo).`,
+        `La app todavía puede escribir en: ${unfrozen.join(', ')}. Corré freeze primero (o --allow-writes en un ensayo).`,
       );
     }
   }
@@ -619,7 +753,7 @@ async function commandCopy(plan: Plan, options: Map<string, string | true>) {
     const started = Date.now();
     await createTargetDatabase(target, database.target);
     await dumpAndRestore(
-      urlFor(source, database.source),
+      read(database.source),
       urlFor(target, database.target),
     );
     console.log(
@@ -628,7 +762,7 @@ async function commandCopy(plan: Plan, options: Map<string, string | true>) {
   }
 
   await renameTenantDatabases(target, plan);
-  const ok = await commandVerify(plan);
+  const ok = await commandVerify(plan, planFile);
   if (!ok) return;
 
   const main = plan.databases.find((d) => d.role !== 'tenant')!;
@@ -688,15 +822,16 @@ async function snapshot(connectionString: string): Promise<Snapshot> {
   });
 }
 
-async function commandVerify(plan: Plan) {
+async function commandVerify(plan: Plan, planFile: string) {
   const source = directUrl('SOURCE_DATABASE_URL');
   const target = directUrl('TARGET_DATABASE_URL');
+  const read = sourceReader(source, await readState(planFile));
   let ok = true;
 
   console.log('\nVerificando:');
   for (const database of plan.databases) {
     const [before, after] = await Promise.all([
-      snapshot(urlFor(source, database.source)),
+      snapshot(read(database.source)),
       snapshot(urlFor(target, database.target)),
     ]);
     const differences: string[] = [];
@@ -722,7 +857,7 @@ async function commandVerify(plan: Plan) {
 
   if (!ok) {
     console.error(
-      '\nHay diferencias: no cambies las variables. Si el origen no estaba en sólo lectura, puede haber escrituras nuevas; si no, revisá el error.',
+      '\nHay diferencias: no cambies las variables. Si el origen no estaba congelado, puede haber escrituras nuevas; si no, revisá el error.',
     );
     process.exitCode = 1;
   }
@@ -757,11 +892,14 @@ async function main() {
   const { command, options } = parseArgs(process.argv.slice(2));
   if (command === 'plan') return commandPlan(options);
 
-  const commands: Record<string, (plan: Plan) => Promise<unknown>> = {
+  const commands: Record<
+    string,
+    (plan: Plan, planFile: string) => Promise<unknown>
+  > = {
     check: commandCheck,
-    freeze: (plan) => commandFreeze(plan, true),
-    unfreeze: (plan) => commandFreeze(plan, false),
-    copy: (plan) => commandCopy(plan, options),
+    freeze: commandFreeze,
+    unfreeze: commandUnfreeze,
+    copy: (plan, planFile) => commandCopy(plan, planFile, options),
     verify: commandVerify,
     'drop-target': (plan) => commandDropTarget(plan, options),
   };
@@ -771,7 +909,8 @@ async function main() {
       'Uso: npm run neon:consolidate -- <plan|check|freeze|copy|verify|unfreeze|drop-target> --plan <archivo.json>',
     );
   }
-  await handler(await readPlan(requiredOption(options, 'plan')));
+  const planFile = requiredOption(options, 'plan');
+  await handler(await readPlan(planFile), planFile);
 }
 
 main().catch((error: unknown) => {
