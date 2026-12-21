@@ -16,6 +16,9 @@ function Toaster({ ...props }: ToasterProps) {
           color: 'var(--accent-dark-color)',
           border: 'var(--stroke-color)',
         },
+        // Sonner pinta la descripción de gris fijo: sobre el fondo del tono de
+        // cada plataforma a veces no se lee. Usa el mismo color que el título.
+        classNames: { description: 'text-inherit! opacity-90' },
       }}
       {...props}
     />
