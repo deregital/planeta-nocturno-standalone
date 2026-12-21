@@ -8,11 +8,12 @@ import '@tests/load/bootstrap';
 
 import type { ResolvedInstance } from '@/server/instance/resolve-instance';
 
-import { createHmac } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { TRPCError } from '@trpc/server';
+import { drizzle } from 'drizzle-orm/node-postgres';
 import { Client, Pool } from 'pg';
 
 import { createDb, type Db } from '@/drizzle';
@@ -36,6 +37,7 @@ import {
   setTransferAlias,
 } from '@/server/services/paymentSettings';
 import { markGroupPaid } from '@/server/services/ticketGroup';
+import { createInitialRoles } from '@/server/tenancy/initial-roles';
 import { applyChiefOrganizerInvitationDistribution } from '@/server/utils/chief-organizer-invitation-distribution';
 import { createCallerFactory } from '@/server/trpc';
 import { encryptString } from '@/server/utils/utils';
@@ -1884,6 +1886,51 @@ async function main() {
             [ORGANIZER_ROLE, extra],
           );
         }
+      }
+    },
+  );
+
+  await check(
+    'ROLES-INICIALES',
+    'las plantillas crean roles con sus permisos y saltean nombres que ya existen',
+    async () => {
+      const name = `Plantilla ${randomUUID().slice(0, 8)}`;
+      const [{ name: adminName }] = (
+        await raw.query<{ name: string }>(
+          'select name from "accessRole" where id = $1',
+          [SYSTEM_ACCESS_ROLE_IDS.ADMIN],
+        )
+      ).rows;
+
+      try {
+        const { skipped } = await createInitialRoles(drizzle(raw), [
+          {
+            name,
+            description: 'creado desde una plantilla',
+            // Sin su padre y con una clave que no existe: se completa y se ignora.
+            permissions: ['events:statistics', 'no:existe'],
+          },
+          { name: adminName, description: null, permissions: [] },
+        ]);
+        assert(
+          skipped.length === 1 && skipped[0] === adminName,
+          `no salteó el rol de sistema: ${JSON.stringify(skipped)}`,
+        );
+
+        const { rows } = await raw.query<{ permission: string }>(
+          `select p.permission from "accessRolePermission" p
+             join "accessRole" r on r.id = p."roleId"
+            where r.name = $1 order by 1`,
+          [name],
+        );
+        const permissions = rows.map((row) => row.permission);
+        assert(
+          JSON.stringify(permissions) ===
+            JSON.stringify(['events:read', 'events:statistics']),
+          `permisos inesperados: ${permissions.join(', ')}`,
+        );
+      } finally {
+        await raw.query('delete from "accessRole" where name = $1', [name]);
       }
     },
   );

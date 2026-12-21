@@ -10,6 +10,7 @@ import {
   nextFreeRoleName,
   parseRoleShare,
   serializeRoleShare,
+  toAssignablePermissions,
 } from '@/lib/rbac/role-share';
 
 const child = TENANT_PERMISSIONS.find(
@@ -86,4 +87,18 @@ test('propone un nombre libre si ya existe', () => {
     'Puerta (3)',
   );
   assert.ok(nextFreeRoleName('x'.repeat(60), ['x'.repeat(60)]).length <= 60);
+});
+
+test('los permisos asignables suman ancestros y descartan ocultos y desconocidos', () => {
+  const permissions = toAssignablePermissions([
+    child,
+    'no:existe',
+    ...(hidden ? [hidden] : []),
+  ]);
+  assert.ok(permissions.includes(child));
+  for (const ancestor of getPermissionAncestors(child)) {
+    assert.ok(permissions.includes(ancestor));
+  }
+  assert.ok(!permissions.includes('no:existe' as never));
+  if (hidden) assert.ok(!permissions.includes(hidden));
 });

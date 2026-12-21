@@ -31,14 +31,22 @@ export type ParsedSharedRole =
     }
   | { ok: false; error: string };
 
+/**
+ * Permisos que se pueden dar a un rol creado fuera de las migraciones: solo
+ * claves conocidas, con sus ancestros y sin los ocultos.
+ */
+export function toAssignablePermissions(values: Iterable<string>) {
+  return normalizePermissions(values).filter(
+    (permission) => !isHiddenPermission(permission),
+  );
+}
+
 export function serializeRoleShare(role: {
   name: string;
   description?: string | null;
   permissions: readonly string[];
 }) {
-  const permissions = normalizePermissions(role.permissions).filter(
-    (permission) => !isHiddenPermission(permission),
-  );
+  const permissions = toAssignablePermissions(role.permissions);
 
   return JSON.stringify(
     {
@@ -102,9 +110,7 @@ export function parseRoleShare(text: string): ParsedSharedRole {
       ),
     ),
   ];
-  const permissions = normalizePermissions(rawPermissions).filter(
-    (permission) => !isHiddenPermission(permission),
-  );
+  const permissions = toAssignablePermissions(rawPermissions);
 
   return {
     ok: true,

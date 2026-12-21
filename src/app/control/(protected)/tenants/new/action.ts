@@ -14,6 +14,10 @@ import {
   isCustomIdUniqueViolation,
   isUniqueViolation,
 } from '@/server/control/custom-id';
+import {
+  getRoleTemplatesByIds,
+  setTenantInitialRoleIds,
+} from '@/server/control/role-templates';
 import { tenantVisibilityFilter } from '@/server/control/tenant-access';
 import {
   getSubdomainAvailability,
@@ -138,6 +142,7 @@ export async function createTenant(
   }
 
   const data = validation.data;
+  const roleTemplateIds = getRoleTemplateIds(formData);
 
   let superadmin: SuperadminCredentials;
   try {
@@ -301,9 +306,23 @@ export async function createTenant(
     };
   }
 
+  let initialRoles: Awaited<ReturnType<typeof getRoleTemplatesByIds>>;
+  try {
+    // Se guarda antes de aprovisionar: si falla, el reintento propone lo mismo.
+    await setTenantInitialRoleIds(tenantId, roleTemplateIds);
+    initialRoles = await getRoleTemplatesByIds(roleTemplateIds);
+  } catch (error) {
+    logger.error('Unable to save tenant initial roles', { tenantId, error });
+    return {
+      values: { ...safeValues, tenantId: String(tenantId) },
+      errors: { general: 'No se pudieron guardar los roles iniciales' },
+    };
+  }
+
   try {
     await provisionTenant({
       tenantId,
+      roles: initialRoles,
       admin: {
         name: data.adminUsername,
         password: data.adminPassword,
@@ -342,6 +361,11 @@ export async function createTenant(
       instagram: data.adminInstagram,
     },
   };
+}
+
+function getRoleTemplateIds(formData: FormData) {
+  const ids = formData.getAll('roleTemplateIds').map(String);
+  return [...new Set(ids.filter((id) => z.uuid().safeParse(id).success))];
 }
 
 function getFormValues(formData: FormData): TenantFormValues {

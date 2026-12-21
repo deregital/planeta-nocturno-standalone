@@ -165,6 +165,90 @@ export const controlLoginAttempts = pgTable('login_attempts', {
     .defaultNow(),
 });
 
+/**
+ * Plantillas de rol para las plataformas: al crear una plataforma se copian
+ * a su base como roles propios. Los permisos son claves del catálogo de
+ * `@/lib/rbac/permissions`; se vuelven a validar al aplicarlas.
+ */
+export const roleTemplates = pgTable(
+  'role_templates',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    name: varchar({ length: 60 }).notNull(),
+    description: varchar({ length: 240 }),
+    permissions: text()
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('role_templates_name_unique').on(sql`lower(${table.name})`),
+  ],
+);
+
+/** Grupo de plantillas que se elige de una vez al crear una plataforma. */
+export const rolePackages = pgTable(
+  'role_packages',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    name: varchar({ length: 60 }).notNull(),
+    description: varchar({ length: 240 }),
+    /** El paquete que viene elegido al crear una plataforma. Hay uno o ninguno. */
+    isDefault: boolean('is_default').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('role_packages_name_unique').on(sql`lower(${table.name})`),
+    uniqueIndex('role_packages_single_default')
+      .on(table.isDefault)
+      .where(sql`${table.isDefault}`),
+  ],
+);
+
+export const rolePackageTemplates = pgTable(
+  'role_package_templates',
+  {
+    packageId: uuid('package_id')
+      .notNull()
+      .references(() => rolePackages.id, { onDelete: 'cascade' }),
+    templateId: uuid('template_id')
+      .notNull()
+      .references(() => roleTemplates.id, { onDelete: 'cascade' }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.packageId, table.templateId] }),
+    index('role_package_templates_template_id_idx').on(table.templateId),
+  ],
+);
+
+/** Plantillas elegidas al crear cada plataforma: se reusan al reintentar. */
+export const tenantInitialRoles = pgTable(
+  'tenant_initial_roles',
+  {
+    tenantId: integer('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    templateId: uuid('template_id')
+      .notNull()
+      .references(() => roleTemplates.id, { onDelete: 'cascade' }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.tenantId, table.templateId] }),
+    index('tenant_initial_roles_template_id_idx').on(table.templateId),
+  ],
+);
+
 export const controlRolesRelations = relations(controlRoles, ({ many }) => ({
   permissions: many(controlRolePermissions),
   admins: many(controlAdmins),

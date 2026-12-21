@@ -23,8 +23,14 @@ export default async function ProtectedControlLayout({
     permissions.includes('tenants:read_all');
   const canReadAdmins = permissions.includes('admins:read');
   const canReadRoles = permissions.includes('roles:read');
+  const canReadRoleTemplates = permissions.includes('role_templates:read');
 
-  if (!canReadTenants && !canReadAdmins && !canReadRoles) {
+  if (
+    !canReadTenants &&
+    !canReadAdmins &&
+    !canReadRoles &&
+    !canReadRoleTemplates
+  ) {
     redirect('/session-expired' as Route);
   }
 
@@ -46,6 +52,7 @@ export default async function ProtectedControlLayout({
         canReadTenants={canReadTenants}
         canReadAdmins={canReadAdmins}
         canReadRoles={canReadRoles}
+        canReadRoleTemplates={canReadRoleTemplates}
         signOutAction={signOutAction}
       />
       <main className='mx-auto w-full min-w-0 max-w-7xl p-4 sm:p-6'>
