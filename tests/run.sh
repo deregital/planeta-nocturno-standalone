@@ -43,6 +43,7 @@ rapido() {
   step "mail de tickets" npm run -s test:tickets-email
   step "mails de la plataforma" npm run -s test:platform-emails
   step "cifras del panel central" npm run -s test:control-kpis
+  step "copiar e importar roles" npm run -s test:role-share
   step "importación de usuarios" npm run -s test:user-import
   step "cuenta regresiva de la reserva" npm run -s test:hold-countdown
   step "reintento ante deadlock" npm run -s test:transaction-retry

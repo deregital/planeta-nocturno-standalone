@@ -4,7 +4,9 @@ import { Check, Lock, Pencil, Plus } from 'lucide-react';
 import { type Route } from 'next';
 import Link from 'next/link';
 
+import CopyRoleButton from '@/app/(backoffice)/admin/roles/copy-button';
 import DeleteRoleButton from '@/app/(backoffice)/admin/roles/delete-button';
+import ImportRoleDialog from '@/app/(backoffice)/admin/roles/import-dialog';
 import { Can } from '@/components/rbac/Can';
 import { usePermissions } from '@/components/rbac/PermissionsProvider';
 import { Badge } from '@/components/ui/badge';
@@ -62,12 +64,15 @@ export default function Client({ roles }: { roles: Role[] }) {
           </p>
         </div>
         <Can permission='roles:create'>
-          <Button asChild className='w-full sm:w-auto'>
-            <Link href={'/admin/roles/new' as Route}>
-              <Plus />
-              Nuevo rol
-            </Link>
-          </Button>
+          <div className='flex flex-col gap-2 sm:flex-row'>
+            <ImportRoleDialog existingNames={roles.map((role) => role.name)} />
+            <Button asChild className='w-full sm:w-auto'>
+              <Link href={'/admin/roles/new' as Route}>
+                <Plus />
+                Nuevo rol
+              </Link>
+            </Button>
+          </div>
         </Can>
       </div>
 
@@ -81,7 +86,7 @@ export default function Client({ roles }: { roles: Role[] }) {
                 <TableHead>Descripción</TableHead>
                 <TableHead>Permisos</TableHead>
                 <TableHead>Usuarios</TableHead>
-                {(canUpdate || canDelete) && <TableHead>Acciones</TableHead>}
+                <TableHead>Acciones</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -109,20 +114,32 @@ export default function Client({ roles }: { roles: Role[] }) {
                   </TableCell>
                   <TableCell>{role.permissions.length}</TableCell>
                   <TableCell>{role.userCount}</TableCell>
-                  {(canUpdate || canDelete) && (
-                    <TableCell>
+                  <TableCell>
+                    <div className='flex items-center gap-1'>
+                      <CopyRoleButton role={role} />
                       {role.isLocked ? (
-                        <span className='flex items-center gap-1 text-xs text-muted-foreground'>
-                          <Lock className='size-3' />
-                          No editable
-                        </span>
+                        (canUpdate || canDelete) && (
+                          <span
+                            role='img'
+                            aria-label='No editable'
+                            title='No editable'
+                            className='flex size-8 items-center justify-center text-muted-foreground'
+                          >
+                            <Lock className='size-4' />
+                          </span>
+                        )
                       ) : (
-                        <div className='flex items-center gap-2'>
+                        <>
                           {canUpdate && (
-                            <Button asChild variant='ghost' size='sm'>
+                            <Button
+                              asChild
+                              variant='ghost'
+                              size='icon'
+                              aria-label={`Editar ${role.name}`}
+                              title='Editar'
+                            >
                               <Link href={`/admin/roles/${role.id}` as Route}>
                                 <Pencil />
-                                Editar
                               </Link>
                             </Button>
                           )}
@@ -133,10 +150,10 @@ export default function Client({ roles }: { roles: Role[] }) {
                               userCount={role.userCount}
                             />
                           )}
-                        </div>
+                        </>
                       )}
-                    </TableCell>
-                  )}
+                    </div>
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
