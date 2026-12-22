@@ -78,6 +78,13 @@ function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }
 
+/** Fuera de Next, el `revalidatePath` del final falla después de guardar. */
+async function savedOutsideNext(mutation: Promise<unknown>) {
+  await mutation.catch((error: unknown) => {
+    if (!String(error).includes('static generation store missing')) throw error;
+  });
+}
+
 async function rejects(promise: Promise<unknown>, code: TRPCError['code']) {
   try {
     await promise;
@@ -1447,11 +1454,7 @@ async function main() {
       ]);
       let after: { version: number; isActive: boolean };
       try {
-        // Fuera de Next, el revalidatePath del final falla después de guardar.
-        await update({}, full.version).catch((error: unknown) => {
-          if (!String(error).includes('static generation store missing'))
-            throw error;
-        });
+        await savedOutsideNext(update({}, full.version));
         ({
           rows: [after],
         } = await raw.query<{ version: number; isActive: boolean }>(
@@ -1865,19 +1868,31 @@ async function main() {
           'el organizador nuevo no quedó en el equipo del jefe',
         );
 
-        await jefe.user.update({
-          id: created.id,
-          name,
-          email: `${name}@prueba.pn.test`,
-          fullName: 'Rol Orga Editado',
-          role: 'ORGANIZER',
-          gender: 'male',
-          phoneNumber: '+5491122334455',
-          dni: created.dni,
-          birthDate: '1995-05-05',
-          instagram: null,
-          accessRoleId: ORGANIZER_ROLE,
-        } as never);
+        await savedOutsideNext(
+          jefe.user.update({
+            id: created.id,
+            name,
+            email: `${name}@prueba.pn.test`,
+            fullName: 'Rol Orga Editado',
+            role: 'ORGANIZER',
+            gender: 'male',
+            phoneNumber: '+5491122334455',
+            dni: created.dni,
+            birthDate: '1995-05-05',
+            instagram: null,
+            accessRoleId: ORGANIZER_ROLE,
+          } as never),
+        );
+        const {
+          rows: [edited],
+        } = await raw.query<{ fullName: string }>(
+          'SELECT "fullName" FROM "user" WHERE id = $1',
+          [created.id],
+        );
+        assert(
+          edited?.fullName === 'Rol Orga Editado',
+          'la edición del organizador no se guardó',
+        );
       } finally {
         await raw.query('DELETE FROM "user" WHERE name = $1', [name]);
         if (added) {
