@@ -7,6 +7,7 @@ import {
   Menu,
   Activity,
   Shield,
+  ShieldPlus,
   Users,
 } from 'lucide-react';
 import { useFormStatus } from 'react-dom';
@@ -37,6 +38,7 @@ type ControlHeaderProps = {
   canReadTenants: boolean;
   canReadAdmins: boolean;
   canReadRoles: boolean;
+  canReadRoleTemplates: boolean;
   signOutAction: () => Promise<void>;
 };
 
@@ -56,6 +58,7 @@ export default function ControlHeader({
   canReadTenants,
   canReadAdmins,
   canReadRoles,
+  canReadRoleTemplates,
   signOutAction,
 }: ControlHeaderProps) {
   const pathname = usePathname();
@@ -97,6 +100,12 @@ export default function ControlHeader({
       label: 'Roles',
       icon: <Shield className='size-4' />,
       show: canReadRoles,
+    },
+    {
+      href: '/role-templates' as Route,
+      label: 'Plantillas',
+      icon: <ShieldPlus className='size-4' />,
+      show: canReadRoleTemplates,
     },
   ];
 

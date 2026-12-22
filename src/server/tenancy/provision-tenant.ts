@@ -20,6 +20,10 @@ import {
 import { invalidateTenantLookups } from '@/server/instance/resolve-instance';
 import { logger } from '@/server/observability/logger';
 import { ensureTenantCorsOrigin } from '@/server/s3/ensure-tenant-cors-origin';
+import {
+  createInitialRoles,
+  type InitialRole,
+} from '@/server/tenancy/initial-roles';
 import { migrateTenantDatabase } from '@/server/tenancy/migrate-tenant-database';
 import {
   ensureTenantSuperadmin,
@@ -56,6 +60,8 @@ const provisionedTenantFields = {
 export type ProvisionTenantInput = {
   tenantId: number;
   admin: z.input<typeof tenantAdminSchema>;
+  /** Roles de plataforma elegidos, además de los de sistema. */
+  roles?: readonly InitialRole[];
 };
 
 export class TenantProvisioningError extends Error {
@@ -108,7 +114,12 @@ export async function provisionTenant(input: ProvisionTenantInput) {
 
     const connectionString = await getTenantDatabaseUrl(databaseName);
     await migrateTenantDatabase(connectionString);
-    await createTenantUsers(connectionString, admin, superadmin);
+    await createTenantUsers(
+      connectionString,
+      admin,
+      superadmin,
+      input.roles ?? [],
+    );
     await ensureTenantCorsOrigin(tenant.slug);
 
     const [activeTenant] = await controlDb
@@ -160,12 +171,19 @@ async function createTenantUsers(
   connectionString: string,
   admin: z.output<typeof tenantAdminSchema>,
   superadmin: SuperadminCredentials,
+  roles: readonly InitialRole[],
 ) {
   const pool = new Pool({ connectionString, max: 1 });
 
   try {
     const db = drizzle(pool);
     await ensureTenantSuperadmin(db, superadmin);
+    if (roles.length > 0) {
+      const { skipped } = await createInitialRoles(db, roles);
+      if (skipped.length > 0) {
+        logger.warn('Initial roles skipped: name already taken', { skipped });
+      }
+    }
     await db.insert(user).values({
       name: admin.name.trim(),
       password: await hash(admin.password, 10),

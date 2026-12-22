@@ -71,8 +71,8 @@ export default function TopBar({
 
   return (
     <div className='w-full h-16 flex items-center justify-between gap-4 px-4 md:px-8 bg-accent-dark'>
-      {/* El nombre de la productora se queda con el espacio que sobra y se
-          corta con "…"; lo de la derecha no se aplasta ni se sale de la barra. */}
+      {/* El nombre de la productora se queda con el espacio que sobra y corta
+          línea si no entra; lo de la derecha no se aplasta ni se sale. */}
       <div className='flex min-w-0 flex-1'>
         <InstanceLogo size='sm' />
       </div>

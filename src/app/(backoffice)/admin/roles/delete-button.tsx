@@ -42,9 +42,13 @@ export default function DeleteRoleButton({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant='destructiveGhost' size='sm'>
+        <Button
+          variant='destructiveGhost'
+          size='icon'
+          aria-label={`Eliminar ${roleName}`}
+          title='Eliminar'
+        >
           <Trash2 />
-          Eliminar
         </Button>
       </DialogTrigger>
       <DialogContent>

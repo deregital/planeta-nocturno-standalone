@@ -20,6 +20,7 @@ import { loadRolesWithPermissions } from '@/server/rbac/access';
 import {
   canGrantPermission,
   canGrantPermissions,
+  isBaseOrganizerRole,
   getManagePermission,
   getUserKind,
 } from '@/server/rbac/user-assignment';
@@ -164,7 +165,10 @@ export const accessRoleRouter = router({
           ) {
             return false;
           }
-          return canGrantPermissions(ctx.access, role.permissions);
+          return (
+            isBaseOrganizerRole(role.id) ||
+            canGrantPermissions(ctx.access, role.permissions)
+          );
         })
         .map((role) => ({
           id: role.id,
