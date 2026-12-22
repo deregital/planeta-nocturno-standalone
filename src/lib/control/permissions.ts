@@ -40,8 +40,9 @@ export const CONTROL_PERMISSION_LABELS: Record<ControlPermission, string> = {
   'roles:create': 'Crear roles',
   'roles:update': 'Editar roles',
   'roles:delete': 'Eliminar roles',
-  'role_templates:read': 'Ver plantillas de roles',
-  'role_templates:manage': 'Crear, editar y eliminar plantillas y paquetes',
+  'role_templates:read': 'Ver plantillas y roles de plataforma',
+  'role_templates:manage':
+    'Crear, editar y eliminar plantillas y roles de plataforma',
 };
 
 export const SUPER_ADMIN_ROLE_NAME = 'super_admin';
@@ -84,7 +85,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   tenants: 'Plataformas',
   admins: 'Usuarios',
   roles: 'Roles',
-  role_templates: 'Roles de plataformas',
+  role_templates: 'Plantillas',
 };
 
 export function formatPermissionCategory(category: string) {

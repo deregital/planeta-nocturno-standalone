@@ -36,7 +36,7 @@ export default async function EditRolePackagePage({
         <Link href={'/role-templates' as Route}>← Volver</Link>
       </Button>
       <div className='min-w-0'>
-        <p className='text-sm font-medium text-accent'>Roles de plataformas</p>
+        <p className='text-sm font-medium text-accent'>Plantillas</p>
         <h1 className='text-2xl font-bold break-words text-gray-900 sm:text-3xl'>
           Editar {rolePackage.name}
         </h1>

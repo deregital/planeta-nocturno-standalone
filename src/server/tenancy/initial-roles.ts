@@ -13,7 +13,7 @@ export type InitialRole = {
 };
 
 /**
- * Crea en la base de una plataforma los roles de las plantillas elegidas.
+ * Crea en la base de una plataforma los roles de plataforma elegidos.
  * Un rol con el nombre de uno que ya existe (p. ej. uno de sistema) se saltea.
  * Devuelve los nombres salteados.
  */

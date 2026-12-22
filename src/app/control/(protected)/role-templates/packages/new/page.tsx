@@ -21,9 +21,9 @@ export default async function NewRolePackagePage() {
         <Link href={'/role-templates' as Route}>← Volver</Link>
       </Button>
       <div>
-        <p className='text-sm font-medium text-accent'>Roles de plataformas</p>
+        <p className='text-sm font-medium text-accent'>Plantillas</p>
         <h1 className='text-2xl font-bold text-gray-900 sm:text-3xl'>
-          Nuevo paquete
+          Nueva plantilla
         </h1>
       </div>
       <RolePackageForm templates={templates} />

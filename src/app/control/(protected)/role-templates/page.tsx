@@ -43,28 +43,28 @@ export default async function RoleTemplatesPage() {
       <div className='min-w-0'>
         <p className='text-sm font-medium text-accent'>Panel central</p>
         <h1 className='text-2xl font-bold text-gray-900 sm:text-3xl'>
-          Roles de plataformas
+          Plantillas
         </h1>
         <p className='mt-1 text-sm text-gray-600'>
-          Las plataformas nuevas arrancan con los roles del paquete que elijas
-          al crearlas. Editar una plantilla no cambia las plataformas que ya
-          existen.
+          Las plataformas nuevas arrancan con los roles de la plantilla que
+          elijas al crearlas. Editar una plantilla o un rol no cambia las
+          plataformas que ya existen.
         </p>
       </div>
 
       <section className='min-w-0 space-y-3'>
         <div className='flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between'>
           <div className='min-w-0'>
-            <h2 className='text-xl font-semibold text-gray-900'>Paquetes</h2>
+            <h2 className='text-xl font-semibold text-gray-900'>Plantillas</h2>
             <p className='text-sm text-gray-600'>
-              Grupos de plantillas que se eligen de una vez.
+              Grupos de roles de plataforma que se eligen de una vez.
             </p>
           </div>
           {canManage && templates.length > 0 && (
             <Button asChild className='w-full sm:w-auto'>
               <Link href={'/role-templates/packages/new' as Route}>
                 <Plus />
-                Nuevo paquete
+                Nueva plantilla
               </Link>
             </Button>
           )}
@@ -74,15 +74,15 @@ export default async function RoleTemplatesPage() {
           {packages.length === 0 ? (
             <p className='p-6 text-sm text-gray-600'>
               {templates.length === 0
-                ? 'Primero creá las plantillas que va a agrupar.'
-                : 'Todavía no hay paquetes.'}
+                ? 'Primero creá los roles que va a agrupar.'
+                : 'Todavía no hay plantillas.'}
             </p>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Paquete</TableHead>
-                  <TableHead>Plantillas</TableHead>
+                  <TableHead>Plantilla</TableHead>
+                  <TableHead>Roles</TableHead>
                   {canManage && <TableHead>Acciones</TableHead>}
                 </TableRow>
               </TableHeader>
@@ -92,7 +92,7 @@ export default async function RoleTemplatesPage() {
                     <TableCell className='align-top font-medium'>
                       <div className='flex flex-wrap items-center gap-2'>
                         {item.name}
-                        {item.isDefault && <Badge>Predeterminado</Badge>}
+                        {item.isDefault && <Badge>Predeterminada</Badge>}
                       </div>
                       {item.description && (
                         <p className='mt-1 max-w-xs text-xs font-normal whitespace-normal text-gray-600'>
@@ -146,16 +146,19 @@ export default async function RoleTemplatesPage() {
       <section className='min-w-0 space-y-3'>
         <div className='flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between'>
           <div className='min-w-0'>
-            <h2 className='text-xl font-semibold text-gray-900'>Plantillas</h2>
+            <h2 className='text-xl font-semibold text-gray-900'>
+              Roles de plataforma
+            </h2>
             <p className='text-sm text-gray-600'>
-              Cada plantilla se crea como un rol en la plataforma.
+              Se agrupan en plantillas o se eligen sueltos al crear una
+              plataforma.
             </p>
           </div>
           {canManage && (
             <Button asChild className='w-full sm:w-auto'>
               <Link href={'/role-templates/new' as Route}>
                 <Plus />
-                Nueva plantilla
+                Nuevo rol
               </Link>
             </Button>
           )}
@@ -164,15 +167,15 @@ export default async function RoleTemplatesPage() {
         <div className='min-w-0 overflow-clip rounded-xl border border-stroke bg-white shadow-sm'>
           {templates.length === 0 ? (
             <p className='p-6 text-sm text-gray-600'>
-              Todavía no hay plantillas.
+              Todavía no hay roles de plataforma.
             </p>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Plantilla</TableHead>
+                  <TableHead>Rol</TableHead>
                   <TableHead>Permisos</TableHead>
-                  <TableHead>Paquetes</TableHead>
+                  <TableHead>Plantillas</TableHead>
                   {canManage && <TableHead>Acciones</TableHead>}
                 </TableRow>
               </TableHeader>

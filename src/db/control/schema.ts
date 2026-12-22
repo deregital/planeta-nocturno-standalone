@@ -166,7 +166,7 @@ export const controlLoginAttempts = pgTable('login_attempts', {
 });
 
 /**
- * Plantillas de rol para las plataformas: al crear una plataforma se copian
+ * En la interfaz, "roles de plataforma": al crear una plataforma se copian
  * a su base como roles propios. Los permisos son claves del catálogo de
  * `@/lib/rbac/permissions`; se vuelven a validar al aplicarlas.
  */
@@ -192,14 +192,14 @@ export const roleTemplates = pgTable(
   ],
 );
 
-/** Grupo de plantillas que se elige de una vez al crear una plataforma. */
+/** En la interfaz, "plantilla": grupo de roles de plataforma que se elige de una vez. */
 export const rolePackages = pgTable(
   'role_packages',
   {
     id: uuid().primaryKey().defaultRandom(),
     name: varchar({ length: 60 }).notNull(),
     description: varchar({ length: 240 }),
-    /** El paquete que viene elegido al crear una plataforma. Hay uno o ninguno. */
+    /** La plantilla que viene elegida al crear una plataforma. Hay una o ninguna. */
     isDefault: boolean('is_default').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
@@ -232,7 +232,7 @@ export const rolePackageTemplates = pgTable(
   ],
 );
 
-/** Plantillas elegidas al crear cada plataforma: se reusan al reintentar. */
+/** Roles de plataforma elegidos al crear cada una: se reusan al reintentar. */
 export const tenantInitialRoles = pgTable(
   'tenant_initial_roles',
   {

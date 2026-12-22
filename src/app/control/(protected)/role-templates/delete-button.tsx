@@ -28,17 +28,17 @@ export default function DeleteTemplateItemButton({
 
   const description =
     kind === 'package'
-      ? `Se eliminará el paquete ${name}. Las plantillas que agrupa y las plataformas ya creadas no cambian.`
+      ? `Se eliminará la plantilla ${name}. Los roles que agrupa y las plataformas ya creadas no cambian.`
       : packageCount > 0
-        ? `Se eliminará la plantilla ${name} y se quitará de ${packageCount} paquete(s). Las plataformas ya creadas conservan el rol.`
-        : `Se eliminará la plantilla ${name}. Las plataformas ya creadas conservan el rol.`;
+        ? `Se eliminará el rol ${name} y se quitará de ${packageCount} plantilla(s). Las plataformas ya creadas conservan el rol.`
+        : `Se eliminará el rol ${name}. Las plataformas ya creadas conservan el rol.`;
 
   return (
     <div className='space-y-1'>
       <ConfirmActionDialog
         action={action}
         pending={pending}
-        title={kind === 'package' ? 'Eliminar paquete' : 'Eliminar plantilla'}
+        title={kind === 'package' ? 'Eliminar plantilla' : 'Eliminar rol'}
         description={description}
         confirmLabel='Eliminar'
         triggerLabel={`Eliminar ${name}`}

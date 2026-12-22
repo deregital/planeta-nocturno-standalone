@@ -70,7 +70,7 @@ export default function RoleTemplateForm({
       description:
         parsed.ignored.length > 0
           ? `Se ignoraron ${parsed.ignored.length} permiso(s) que no existen.`
-          : 'Revisalo y guardá la plantilla.',
+          : 'Revisalo y guardalo.',
     });
   }
 
@@ -87,7 +87,9 @@ export default function RoleTemplateForm({
       ))}
 
       <fieldset className='grid gap-5 rounded-xl border border-stroke bg-white p-4 sm:p-6 md:grid-cols-2'>
-        <legend className='px-2 text-lg font-semibold'>Plantilla</legend>
+        <legend className='px-2 text-lg font-semibold'>
+          Rol de plataforma
+        </legend>
 
         <div className='flex flex-col gap-2 rounded-lg bg-accent-ultra-light p-3 text-sm md:col-span-2'>
           <p>
@@ -155,7 +157,7 @@ export default function RoleTemplateForm({
 
       <div className='flex flex-wrap gap-2'>
         <Button type='submit' loading={pending}>
-          {values.id ? 'Guardar cambios' : 'Crear plantilla'}
+          {values.id ? 'Guardar cambios' : 'Crear rol'}
         </Button>
         <Button asChild type='button' variant='outline'>
           <Link href={'/role-templates' as Route}>Cancelar</Link>

@@ -43,7 +43,7 @@ type FormErrors<Field extends string> = Partial<
 >;
 
 // ---------------------------------------------------------------------------
-// Plantillas
+// Roles de plataforma (tabla role_templates)
 
 export type RoleTemplateFormValues = {
   id?: string;
@@ -81,7 +81,7 @@ export async function saveRoleTemplate(
   if (!(await requirePermission('role_templates:manage')).ok) {
     return {
       values,
-      errors: { general: 'No tenés permiso para editar plantillas' },
+      errors: { general: 'No tenés permiso para editar roles de plataforma' },
     };
   }
 
@@ -96,7 +96,7 @@ export async function saveRoleTemplate(
   try {
     if (values.id) {
       if (!z.uuid().safeParse(values.id).success) {
-        return { values, errors: { general: 'Plantilla no válida' } };
+        return { values, errors: { general: 'Rol no válido' } };
       }
       const updated = await db
         .update(roleTemplates)
@@ -104,7 +104,7 @@ export async function saveRoleTemplate(
         .where(eq(roleTemplates.id, values.id))
         .returning({ id: roleTemplates.id });
       if (updated.length === 0) {
-        return { values, errors: { general: 'La plantilla ya no existe' } };
+        return { values, errors: { general: 'El rol ya no existe' } };
       }
     } else {
       await db.insert(roleTemplates).values(data);
@@ -113,11 +113,11 @@ export async function saveRoleTemplate(
     if (isUniqueViolation(error)) {
       return {
         values,
-        errors: { name: 'Ya existe una plantilla con ese nombre' },
+        errors: { name: 'Ya existe un rol de plataforma con ese nombre' },
       };
     }
     logger.error('Unable to save role template', { error });
-    return { values, errors: { general: 'No se pudo guardar la plantilla' } };
+    return { values, errors: { general: 'No se pudo guardar el rol' } };
   }
 
   revalidatePath(LIST_PATH);
@@ -131,17 +131,17 @@ export async function deleteRoleTemplate(
   formData: FormData,
 ): Promise<DeleteState> {
   if (!(await requirePermission('role_templates:manage')).ok) {
-    return { error: 'No tenés permiso para eliminar plantillas' };
+    return { error: 'No tenés permiso para eliminar roles de plataforma' };
   }
 
   const id = String(formData.get('id') ?? '');
-  if (!z.uuid().safeParse(id).success) return { error: 'Plantilla no válida' };
+  if (!z.uuid().safeParse(id).success) return { error: 'Rol no válido' };
 
   try {
     await getControlDb().delete(roleTemplates).where(eq(roleTemplates.id, id));
   } catch (error) {
     logger.error('Unable to delete role template', { id, error });
-    return { error: 'No se pudo eliminar la plantilla' };
+    return { error: 'No se pudo eliminar el rol' };
   }
 
   revalidatePath(LIST_PATH);
@@ -149,7 +149,7 @@ export async function deleteRoleTemplate(
 }
 
 // ---------------------------------------------------------------------------
-// Paquetes
+// Plantillas: grupos de roles de plataforma (tabla role_packages)
 
 export type RolePackageFormValues = {
   id?: string;
@@ -170,7 +170,7 @@ const packageSchema = z.object({
   isDefault: z.boolean(),
   templateIds: z
     .array(z.uuid())
-    .min(1, 'Elegí al menos una plantilla')
+    .min(1, 'Elegí al menos un rol')
     .transform((ids) => [...new Set(ids)]),
 });
 
@@ -193,7 +193,7 @@ export async function saveRolePackage(
   if (!(await requirePermission('role_templates:manage')).ok) {
     return {
       values,
-      errors: { general: 'No tenés permiso para editar paquetes' },
+      errors: { general: 'No tenés permiso para editar plantillas' },
     };
   }
 
@@ -203,7 +203,7 @@ export async function saveRolePackage(
   }
 
   if (values.id && !z.uuid().safeParse(values.id).success) {
-    return { values, errors: { general: 'Paquete no válido' } };
+    return { values, errors: { general: 'Plantilla no válida' } };
   }
 
   const { templateIds, ...data } = validation.data;
@@ -252,17 +252,17 @@ export async function saveRolePackage(
     });
 
     if (!saved) {
-      return { values, errors: { general: 'El paquete ya no existe' } };
+      return { values, errors: { general: 'La plantilla ya no existe' } };
     }
   } catch (error) {
     if (isUniqueViolation(error)) {
       return {
         values,
-        errors: { name: 'Ya existe un paquete con ese nombre' },
+        errors: { name: 'Ya existe una plantilla con ese nombre' },
       };
     }
     logger.error('Unable to save role package', { error });
-    return { values, errors: { general: 'No se pudo guardar el paquete' } };
+    return { values, errors: { general: 'No se pudo guardar la plantilla' } };
   }
 
   revalidatePath(LIST_PATH);
@@ -274,17 +274,17 @@ export async function deleteRolePackage(
   formData: FormData,
 ): Promise<DeleteState> {
   if (!(await requirePermission('role_templates:manage')).ok) {
-    return { error: 'No tenés permiso para eliminar paquetes' };
+    return { error: 'No tenés permiso para eliminar plantillas' };
   }
 
   const id = String(formData.get('id') ?? '');
-  if (!z.uuid().safeParse(id).success) return { error: 'Paquete no válido' };
+  if (!z.uuid().safeParse(id).success) return { error: 'Plantilla no válida' };
 
   try {
     await getControlDb().delete(rolePackages).where(eq(rolePackages.id, id));
   } catch (error) {
     logger.error('Unable to delete role package', { id, error });
-    return { error: 'No se pudo eliminar el paquete' };
+    return { error: 'No se pudo eliminar la plantilla' };
   }
 
   revalidatePath(LIST_PATH);

@@ -31,13 +31,13 @@ function sameSet(a: readonly string[], b: readonly string[]) {
   return a.length === b.length && a.every((item) => b.includes(item));
 }
 
-/** Plantillas de rol que se crean en la base de la plataforma nueva. */
+/** Roles de plataforma que se crean en la base de la plataforma nueva. */
 export default function InitialRolesField({
   options,
   initialTemplateIds,
 }: {
   options: InitialRolesOptions;
-  /** Selección previa (al reintentar o tras un error); sin ella, el paquete predeterminado. */
+  /** Selección previa (al reintentar o tras un error); sin ella, la plantilla predeterminada. */
   initialTemplateIds?: string[];
 }) {
   const { templates, packages } = options;
@@ -83,7 +83,7 @@ export default function InitialRolesField({
       {templates.length === 0 ? (
         <p className='text-sm text-gray-600'>
           La plataforma arranca solo con los roles de sistema. Para que nazca
-          con otros, creá plantillas en{' '}
+          con otros, creá roles y plantillas en{' '}
           <Link
             href={'/role-templates' as Route}
             className='font-medium text-accent underline'
@@ -101,24 +101,24 @@ export default function InitialRolesField({
 
           {packages.length > 0 && (
             <div className='flex max-w-sm flex-col gap-1'>
-              <Label htmlFor='role-package'>Paquete</Label>
+              <Label htmlFor='role-package'>Plantilla</Label>
               <Select value={packageId} onValueChange={handlePackageChange}>
                 <SelectTrigger id='role-package' className='w-full'>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={NO_PACKAGE}>Sin paquete</SelectItem>
+                  <SelectItem value={NO_PACKAGE}>Sin plantilla</SelectItem>
                   {packages.map((item) => (
                     <SelectItem key={item.id} value={item.id}>
                       {item.name}
-                      {item.isDefault ? ' (predeterminado)' : ''}
+                      {item.isDefault ? ' (predeterminada)' : ''}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
               {customized && (
                 <p className='text-xs text-gray-600'>
-                  Cambiaste las plantillas del paquete: se crean las marcadas.
+                  Cambiaste los roles de la plantilla: se crean los marcados.
                 </p>
               )}
             </div>
@@ -126,7 +126,7 @@ export default function InitialRolesField({
 
           <div className='flex flex-wrap items-center gap-2'>
             <span className='text-sm font-medium'>
-              Plantillas ({selected.length})
+              Roles de plataforma ({selected.length})
             </span>
             {selected.length === 0 && (
               <Badge variant='outline'>Solo roles de sistema</Badge>

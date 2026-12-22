@@ -56,7 +56,7 @@ export default function RolePackageForm({
       ))}
 
       <fieldset className='grid gap-5 rounded-xl border border-stroke bg-white p-4 sm:p-6 md:grid-cols-2'>
-        <legend className='px-2 text-lg font-semibold'>Paquete</legend>
+        <legend className='px-2 text-lg font-semibold'>Plantilla</legend>
 
         <div className='space-y-1'>
           <Label htmlFor='name'>Nombre</Label>
@@ -74,7 +74,7 @@ export default function RolePackageForm({
 
         <label className='flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-stroke p-3 md:self-end'>
           <span className='flex min-w-0 flex-col'>
-            <span className='text-sm font-medium'>Predeterminado</span>
+            <span className='text-sm font-medium'>Predeterminada</span>
             <span className='text-xs text-gray-600'>
               Viene elegido al crear una plataforma.
             </span>
@@ -98,7 +98,7 @@ export default function RolePackageForm({
 
       <fieldset className='flex min-w-0 flex-col gap-3 rounded-xl border border-stroke bg-white p-4 sm:p-6'>
         <legend className='px-2 text-lg font-semibold'>
-          Plantillas ({selected.length})
+          Roles de plataforma ({selected.length})
         </legend>
         <FieldError message={state.errors?.templateIds} />
         <div className='grid gap-2 md:grid-cols-2'>
@@ -137,7 +137,7 @@ export default function RolePackageForm({
 
       <div className='flex flex-wrap gap-2'>
         <Button type='submit' loading={pending}>
-          {values.id ? 'Guardar cambios' : 'Crear paquete'}
+          {values.id ? 'Guardar cambios' : 'Crear plantilla'}
         </Button>
         <Button asChild type='button' variant='outline'>
           <Link href={'/role-templates' as Route}>Cancelar</Link>

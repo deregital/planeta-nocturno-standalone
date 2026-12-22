@@ -60,7 +60,7 @@ const provisionedTenantFields = {
 export type ProvisionTenantInput = {
   tenantId: number;
   admin: z.input<typeof tenantAdminSchema>;
-  /** Roles de las plantillas elegidas, además de los de sistema. */
+  /** Roles de plataforma elegidos, además de los de sistema. */
   roles?: readonly InitialRole[];
 };
 

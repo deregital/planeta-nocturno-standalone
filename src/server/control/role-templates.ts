@@ -95,7 +95,7 @@ export async function listRolePackages(): Promise<RolePackage[]> {
     .sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
 }
 
-/** Plantillas en el orden pedido; las que ya no existen se descartan. */
+/** Roles de plataforma por id, ordenados por nombre; los que ya no existen se descartan. */
 export async function getRoleTemplatesByIds(ids: readonly string[]) {
   if (ids.length === 0) return [];
   const rows = await getControlDb()

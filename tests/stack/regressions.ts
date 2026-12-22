@@ -1892,9 +1892,9 @@ async function main() {
 
   await check(
     'ROLES-INICIALES',
-    'las plantillas crean roles con sus permisos y saltean nombres que ya existen',
+    'los roles de plataforma se crean con sus permisos y saltean nombres que ya existen',
     async () => {
-      const name = `Plantilla ${randomUUID().slice(0, 8)}`;
+      const name = `Rol ${randomUUID().slice(0, 8)}`;
       const [{ name: adminName }] = (
         await raw.query<{ name: string }>(
           'select name from "accessRole" where id = $1',
@@ -1906,7 +1906,7 @@ async function main() {
         const { skipped } = await createInitialRoles(drizzle(raw), [
           {
             name,
-            description: 'creado desde una plantilla',
+            description: 'creado al dar de alta la plataforma',
             // Sin su padre y con una clave que no existe: se completa y se ignora.
             permissions: ['events:statistics', 'no:existe'],
           },
