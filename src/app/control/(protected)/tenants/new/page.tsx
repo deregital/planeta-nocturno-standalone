@@ -8,6 +8,11 @@ import { Button } from '@/components/ui/button';
 import { getControlDb } from '@/db/control/client';
 import { tenants } from '@/db/control/schema';
 import { requirePermissionOrRedirect } from '@/server/control/can-manage-tenants';
+import {
+  getTenantInitialRoleIds,
+  listRolePackages,
+  listRoleTemplates,
+} from '@/server/control/role-templates';
 import { tenantVisibilityFilter } from '@/server/control/tenant-access';
 
 export const maxDuration = 60;
@@ -30,6 +35,12 @@ export default async function NewTenantPage({
     : null;
   if (retryParam && !retryTenant) notFound();
 
+  const [templates, packages, retryRoleTemplateIds] = await Promise.all([
+    listRoleTemplates(),
+    listRolePackages(),
+    retryTenant ? getTenantInitialRoleIds(retryTenant.id) : undefined,
+  ]);
+
   return (
     <div className='space-y-6'>
       <Button asChild variant='ghost'>
@@ -47,6 +58,15 @@ export default async function NewTenantPage({
 
       <TenantForm
         rootDomain={process.env.ROOT_DOMAIN ?? ''}
+        roleOptions={{
+          templates: templates.map(({ id, name, description }) => ({
+            id,
+            name,
+            description,
+          })),
+          packages,
+        }}
+        initialRoleTemplateIds={retryRoleTemplateIds}
         initialValues={
           retryTenant
             ? {

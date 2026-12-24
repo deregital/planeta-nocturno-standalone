@@ -59,12 +59,7 @@ const filterStatuses = [
 ] as const satisfies readonly TenantLifecycleStatus[];
 
 type SortColumn =
-  | 'customId'
-  | 'name'
-  | 'slug'
-  | 'status'
-  | 'creator'
-  | 'createdAt';
+  'customId' | 'name' | 'slug' | 'status' | 'creator' | 'createdAt';
 type SortDirection = 'asc' | 'desc';
 type StatusFilter = 'all' | (typeof filterStatuses)[number];
 type CreatorFilter = 'all' | 'none' | `user:${string}`;
@@ -433,6 +428,7 @@ export default function TenantTable({
                   <TenantActions
                     tenantId={tenant.id}
                     tenantName={tenant.name}
+                    tenantSlug={tenant.slug}
                     status={tenant.status}
                     databaseName={tenant.databaseName}
                     recycled={recycled}

@@ -7,6 +7,7 @@ export const CONTROL_PERMISSIONS = [
   'tenants:activate',
   'tenants:recycle',
   'tenants:restore',
+  'tenants:delete',
   'admins:read',
   'admins:create',
   'admins:update',
@@ -15,6 +16,8 @@ export const CONTROL_PERMISSIONS = [
   'roles:create',
   'roles:update',
   'roles:delete',
+  'role_templates:read',
+  'role_templates:manage',
 ] as const;
 
 export type ControlPermission = (typeof CONTROL_PERMISSIONS)[number];
@@ -28,6 +31,7 @@ export const CONTROL_PERMISSION_LABELS: Record<ControlPermission, string> = {
   'tenants:activate': 'Reactivar plataformas',
   'tenants:recycle': 'Enviar a papelera',
   'tenants:restore': 'Restaurar de papelera',
+  'tenants:delete': 'Eliminar definitivamente',
   'admins:read': 'Ver usuarios',
   'admins:create': 'Crear usuarios',
   'admins:update': 'Editar usuarios',
@@ -36,6 +40,9 @@ export const CONTROL_PERMISSION_LABELS: Record<ControlPermission, string> = {
   'roles:create': 'Crear roles',
   'roles:update': 'Editar roles',
   'roles:delete': 'Eliminar roles',
+  'role_templates:read': 'Ver plantillas y roles de plataforma',
+  'role_templates:manage':
+    'Crear, editar y eliminar plantillas y roles de plataforma',
 };
 
 export const SUPER_ADMIN_ROLE_NAME = 'super_admin';
@@ -49,6 +56,7 @@ export const LIFECYCLE_PERMISSIONS = {
   activate: 'tenants:activate',
   recycle: 'tenants:recycle',
   restore: 'tenants:restore',
+  delete: 'tenants:delete',
 } as const satisfies Record<string, ControlPermission>;
 
 export function isControlPermission(value: string): value is ControlPermission {
@@ -77,6 +85,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   tenants: 'Plataformas',
   admins: 'Usuarios',
   roles: 'Roles',
+  role_templates: 'Plantillas',
 };
 
 export function formatPermissionCategory(category: string) {

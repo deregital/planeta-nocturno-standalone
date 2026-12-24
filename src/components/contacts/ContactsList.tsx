@@ -14,7 +14,7 @@ import {
 import { useSession } from 'next-auth/react';
 import { type Route } from 'next';
 import Link from 'next/link';
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 
 import { formatScanDate } from '@/components/contacts/ContactScanCard';
@@ -45,10 +45,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import {
-  CONTACT_CUSTOM_ID_MAX_LENGTH,
-  CONTACT_NOTE_MAX_LENGTH,
-} from '@/lib/contacts/contact-scan';
+import { CONTACT_NOTE_MAX_LENGTH } from '@/lib/contacts/contact-scan';
 import { type ContactCardData } from '@/lib/contacts/vcard';
 import { type RouterOutputs } from '@/server/routers/app';
 import { trpc } from '@/server/trpc/client';
@@ -121,33 +118,11 @@ function SortableHeader({
 const ACTIONS_COLUMN_ID = 'actions';
 const EXPORT_EXCLUDED = [ACTIONS_COLUMN_ID];
 
-/** Los IDs son números: "9" va antes que "10"; sin ID, al final. */
-function compareCustomIds(a: string | null, b: string | null) {
-  if (a === b) return 0;
-  if (a === null) return 1;
-  if (b === null) return -1;
-  return a.length - b.length || a.localeCompare(b);
-}
-
 function contactColumns(
   onEditNote: (contact: Contact) => void,
   onDelete: (contact: Contact) => void,
-  onSaveCustomId: (contact: Contact, customId: string) => Promise<void>,
 ): StrictColumnDef<Contact>[] {
   return [
-    {
-      accessorKey: 'customId',
-      header: ({ column }) => <SortableHeader label='ID' column={column} />,
-      cell: ({ row }) => (
-        <ContactCustomIdCell contact={row.original} onSave={onSaveCustomId} />
-      ),
-      meta: {
-        exportValue: (row) => row.original.customId ?? '',
-        exportHeader: 'ID',
-      },
-      sortingFn: (a, b) =>
-        compareCustomIds(a.original.customId, b.original.customId),
-    },
     {
       accessorKey: 'fullName',
       header: ({ column }) => <SortableHeader label='Nombre' column={column} />,
@@ -158,6 +133,33 @@ function contactColumns(
         exportValue: (row) => row.original.fullName,
         exportHeader: 'Nombre',
       },
+    },
+    {
+      accessorKey: 'note',
+      header: 'Nota',
+      cell: ({ row }) => (
+        <div className='flex min-w-48 items-start gap-1 p-2'>
+          <p className='min-w-0 flex-1 text-sm whitespace-pre-line break-words'>
+            {row.original.note ?? '-'}
+          </p>
+          <Button
+            variant='ghost'
+            size='icon'
+            aria-label={`Editar la nota de ${row.original.fullName}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              onEditNote(row.original);
+            }}
+          >
+            <Pencil />
+          </Button>
+        </div>
+      ),
+      meta: {
+        exportValue: (row) => row.original.note ?? '',
+        exportHeader: 'Nota',
+      },
+      enableSorting: false,
     },
     {
       accessorKey: 'age',
@@ -275,33 +277,6 @@ function contactColumns(
         Date.parse(a.original.scannedAt) - Date.parse(b.original.scannedAt),
     },
     {
-      accessorKey: 'note',
-      header: 'Nota',
-      cell: ({ row }) => (
-        <div className='flex min-w-48 items-start gap-1 p-2'>
-          <p className='min-w-0 flex-1 text-sm whitespace-pre-line break-words'>
-            {row.original.note ?? '-'}
-          </p>
-          <Button
-            variant='ghost'
-            size='icon'
-            aria-label={`Editar la nota de ${row.original.fullName}`}
-            onClick={(event) => {
-              event.stopPropagation();
-              onEditNote(row.original);
-            }}
-          >
-            <Pencil />
-          </Button>
-        </div>
-      ),
-      meta: {
-        exportValue: (row) => row.original.note ?? '',
-        exportHeader: 'Nota',
-      },
-      enableSorting: false,
-    },
-    {
       id: ACTIONS_COLUMN_ID,
       header: '',
       cell: ({ row }) => (
@@ -361,33 +336,12 @@ export function ContactsList({ myCard }: { myCard: ContactCardData }) {
           (eventId === NO_EVENT
             ? !contact.eventId
             : contact.eventId === eventId)) &&
-        (!query ||
-          normalize(contact.fullName).includes(query) ||
-          contact.customId?.includes(query)),
+        (!query || normalize(contact.fullName).includes(query)),
     );
   }, [contacts, eventId, search]);
 
   const [deleting, setDeleting] = useState<Contact | null>(null);
-  const columns = useMemo(
-    () =>
-      contactColumns(setEditing, setDeleting, async (contact, customId) => {
-        // Necesita señal: el servidor es el que sabe si el ID ya está usado.
-        const saved = await withTimeout((signal) =>
-          utils.client.contacts.updateCustomId.mutate(
-            { id: contact.id, customId },
-            { signal },
-          ),
-        );
-        utils.contacts.list.setData(undefined, (prev) =>
-          prev?.map((item) =>
-            item.id === contact.id
-              ? { ...item, customId: saved.customId }
-              : item,
-          ),
-        );
-      }),
-    [utils],
-  );
+  const columns = useMemo(() => contactColumns(setEditing, setDeleting), []);
 
   async function deleteContact(contact: Contact) {
     try {
@@ -480,12 +434,12 @@ export function ContactsList({ myCard }: { myCard: ContactCardData }) {
 
       <div className='flex flex-col gap-4 px-4 md:flex-row md:items-end'>
         <div className='w-full md:w-80'>
-          <p className='text-sm text-accent'>Filtrar por nombre o ID</p>
+          <p className='text-sm text-accent'>Filtrar por nombre</p>
           <Input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder='Nombre o ID...'
-            aria-label='Filtrar por nombre o ID'
+            placeholder='Nombre...'
+            aria-label='Filtrar por nombre'
           />
         </div>
         <div className='w-full min-w-0 md:w-72'>
@@ -566,120 +520,6 @@ export function ContactsList({ myCard }: { myCard: ContactCardData }) {
         onSave={saveNote}
       />
     </div>
-  );
-}
-
-/**
- * ID personalizable editable en la celda, como el de las plataformas en el
- * control admin: Enter o salir del campo guarda, Escape descarta.
- */
-function ContactCustomIdCell({
-  contact,
-  onSave,
-}: {
-  contact: Contact;
-  onSave: (contact: Contact, customId: string) => Promise<void>;
-}) {
-  const savedValue = contact.customId ?? '';
-  const [editing, setEditing] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const skipSubmitRef = useRef(false);
-  // Enter guarda y deshabilita el campo, que pierde el foco y volvería a guardar.
-  const inFlightRef = useRef(false);
-
-  async function save(value: string) {
-    if (inFlightRef.current) return;
-    if (value === savedValue) {
-      setEditing(false);
-      setError(null);
-      return;
-    }
-    inFlightRef.current = true;
-    setSaving(true);
-    try {
-      await onSave(contact, value);
-      setEditing(false);
-      setError(null);
-    } catch (cause) {
-      setError(
-        isNetworkError(cause)
-          ? 'Necesitás señal para cambiar el ID.'
-          : cause instanceof Error
-            ? cause.message
-            : 'No se pudo guardar',
-      );
-    } finally {
-      inFlightRef.current = false;
-      setSaving(false);
-    }
-  }
-
-  if (!editing) {
-    return (
-      <div className='flex min-w-0 items-center gap-1 p-2'>
-        <span className='text-sm font-medium'>{contact.customId ?? '-'}</span>
-        <Button
-          variant='ghost'
-          size='icon'
-          className='size-7 shrink-0 text-gray-400 hover:text-accent'
-          aria-label={`Editar el ID de ${contact.fullName}`}
-          onClick={(event) => {
-            event.stopPropagation();
-            setEditing(true);
-          }}
-        >
-          <Pencil className='size-3.5' />
-        </Button>
-      </div>
-    );
-  }
-
-  return (
-    <form
-      className='min-w-0 p-2'
-      onClick={(event) => event.stopPropagation()}
-      onSubmit={(event) => {
-        event.preventDefault();
-        const input = event.currentTarget.elements.namedItem('customId');
-        if (input instanceof HTMLInputElement) void save(input.value.trim());
-      }}
-    >
-      <Input
-        autoFocus
-        name='customId'
-        defaultValue={savedValue}
-        inputMode='numeric'
-        pattern='[0-9]*'
-        maxLength={CONTACT_CUSTOM_ID_MAX_LENGTH}
-        disabled={saving}
-        placeholder='-'
-        className='h-8 w-24 font-medium'
-        aria-label={`ID de ${contact.fullName}`}
-        aria-invalid={Boolean(error)}
-        onFocus={(event) => event.currentTarget.select()}
-        onBlur={(event) => {
-          if (skipSubmitRef.current) {
-            skipSubmitRef.current = false;
-            setEditing(false);
-            setError(null);
-            return;
-          }
-          event.currentTarget.form?.requestSubmit();
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') {
-            skipSubmitRef.current = true;
-            event.currentTarget.blur();
-          }
-        }}
-      />
-      {error && (
-        <p className='mt-1 w-24 text-xs font-medium break-words text-red-600'>
-          {error}
-        </p>
-      )}
-    </form>
   );
 }
 

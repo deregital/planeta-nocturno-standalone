@@ -19,5 +19,8 @@ export async function getControlLandingPath(
   }
   if (resolved.includes('admins:read')) return '/users' as Route;
   if (resolved.includes('roles:read')) return '/roles' as Route;
+  if (resolved.includes('role_templates:read')) {
+    return '/role-templates' as Route;
+  }
   return '/login';
 }

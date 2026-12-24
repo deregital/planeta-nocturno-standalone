@@ -53,16 +53,9 @@ function CodeActions({
   onShare: (code: InvitationCode) => void;
   onToggleShared: (code: InvitationCode) => void;
 }) {
-  // Ya lo usaron: no se puede reenviar ni desmarcar.
-  if (code.usedBy !== null) {
-    return (
-      <div className='flex shrink-0 items-center gap-1'>
-        <Button type='button' size='sm' variant='outline' disabled>
-          Compartir
-        </Button>
-      </div>
-    );
-  }
+  // Ya lo usaron: no se puede reenviar ni desmarcar. Un "Compartir"
+  // deshabilitado confundía, así que no va ningún botón.
+  if (code.usedBy !== null) return null;
   return (
     <div className='flex shrink-0 items-center gap-1'>
       <Button

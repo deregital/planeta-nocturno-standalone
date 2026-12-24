@@ -103,9 +103,10 @@ if [[ "$RESEED" == 1 ]]; then
 fi
 if [[ -z "$(psql_admin -c "SELECT 1 FROM pg_database WHERE datname='control'")" ]]; then
   psql_admin -c "CREATE DATABASE control"
-  npx drizzle-kit migrate --config=drizzle.control.config.ts >"$RUN/logs/control-migrate.log" 2>&1
   RESEED=1
 fi
+# Siempre: un stack ya sembrado también recibe las migraciones nuevas del panel.
+npx drizzle-kit migrate --config=drizzle.control.config.ts >"$RUN/logs/control-migrate.log" 2>&1
 
 # Talo como partner (OAuth): se agrega también a un env.sh anterior.
 if ! grep -q TALO_PARTNER_ID "$RUN/env.sh"; then

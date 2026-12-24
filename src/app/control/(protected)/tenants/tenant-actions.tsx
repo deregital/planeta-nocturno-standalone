@@ -26,6 +26,7 @@ import { Button } from '@/components/ui/button';
 export default function TenantActions({
   tenantId,
   tenantName,
+  tenantSlug,
   status,
   databaseName,
   recycled = false,
@@ -33,6 +34,7 @@ export default function TenantActions({
 }: {
   tenantId: number;
   tenantName: string;
+  tenantSlug: string;
   status: TenantLifecycleStatus;
   databaseName: string | null;
   recycled?: boolean;
@@ -46,34 +48,58 @@ export default function TenantActions({
   const can = (permission: ControlPermission) =>
     permissions.includes(permission);
 
+  if (status === 'deleting') {
+    return <p className='text-xs text-gray-500'>Eliminación en curso…</p>;
+  }
+
   if (recycled) {
-    if (!can('tenants:restore')) return null;
+    const canRestore = can('tenants:restore');
+    const canDelete = can('tenants:delete');
+    if (!canRestore && !canDelete) return null;
 
     return (
       <div className='space-y-1'>
-        <ConfirmActionDialog
-          action={action}
-          pending={pending}
-          title='Restaurar plataforma'
-          description={`${tenantName} saldrá de la papelera y volverá a estar activa y disponible.`}
-          confirmLabel='Restaurar plataforma'
-          triggerLabel='Restaurar plataforma'
-          triggerVariant='ghost'
-          confirmVariant='success'
-          fields={{
-            tenantId: String(tenantId),
-            operation: 'restore',
-          }}
-        >
-          <Undo2 />
-        </ConfirmActionDialog>
+        <div className='flex flex-wrap items-center gap-2'>
+          {canRestore && (
+            <ConfirmActionDialog
+              action={action}
+              pending={pending}
+              title='Restaurar plataforma'
+              description={`${tenantName} saldrá de la papelera y volverá a estar activa y disponible.`}
+              confirmLabel='Restaurar plataforma'
+              triggerLabel='Restaurar plataforma'
+              triggerVariant='ghost'
+              confirmVariant='success'
+              fields={{
+                tenantId: String(tenantId),
+                operation: 'restore',
+              }}
+            >
+              <Undo2 />
+            </ConfirmActionDialog>
+          )}
+          {canDelete && (
+            <ConfirmActionDialog
+              action={action}
+              pending={pending}
+              title='¿Estás seguro de eliminar esta plataforma?'
+              description={`Vas a eliminar ${tenantName}. El subdominio ${tenantSlug} y su ID quedarán libres para otra plataforma.`}
+              warning='Esta acción es definitiva: la plataforma no se puede restaurar desde el panel.'
+              confirmLabel='Eliminar definitivamente'
+              triggerLabel='Eliminar definitivamente'
+              confirmationText={tenantSlug}
+              fields={{
+                tenantId: String(tenantId),
+                operation: 'delete',
+              }}
+            >
+              <Trash2 />
+            </ConfirmActionDialog>
+          )}
+        </div>
         <ActionError message={state.error} />
       </div>
     );
-  }
-
-  if (status === 'deleting') {
-    return <p className='text-xs text-gray-500'>Eliminación en curso…</p>;
   }
 
   return (

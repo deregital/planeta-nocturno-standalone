@@ -14,6 +14,9 @@ import {
   type TenantFormState,
   type TenantFormValues,
 } from '@/app/control/(protected)/tenants/new/action';
+import InitialRolesField, {
+  type InitialRolesOptions,
+} from '@/app/control/(protected)/tenants/new/initial-roles-field';
 import { CredentialsModal } from '@/components/admin/users/CredentialsModal';
 import PhoneInputWithLabel from '@/components/common/PhoneInputWithLabel';
 import SelectWithLabel from '@/components/common/SelectWithLabel';
@@ -49,9 +52,13 @@ const emptyValues: TenantFormValues = {
 export default function TenantForm({
   initialValues,
   rootDomain,
+  roleOptions,
+  initialRoleTemplateIds,
 }: {
   initialValues?: Partial<TenantFormValues>;
   rootDomain: string;
+  roleOptions: InitialRolesOptions;
+  initialRoleTemplateIds?: string[];
 }) {
   const router = useRouter();
   const [state, action, pending] = useActionState<TenantFormState, FormData>(
@@ -296,6 +303,11 @@ export default function TenantForm({
             required
           />
         </fieldset>
+
+        <InitialRolesField
+          options={roleOptions}
+          initialTemplateIds={initialRoleTemplateIds}
+        />
 
         {state.errors?.general && (
           <p className='rounded-md bg-red-50 p-3 text-sm font-medium text-red-700'>

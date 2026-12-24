@@ -1,6 +1,14 @@
 'use client';
 
-import { CircleCheck, CircleDashed, CircleAlert, Search } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  CircleAlert,
+  CircleCheck,
+  CircleDashed,
+  Search,
+} from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 import {
@@ -9,6 +17,7 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from '@/components/ui/accordion';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { formatZonedDateTime } from '@/lib/format-date';
@@ -31,6 +40,106 @@ const TIME_ZONE = 'America/Argentina/Buenos_Aires';
 /** Con más invitados que esto aparece el buscador. */
 const SEARCH_FROM = 8;
 const REFRESH_MS = 30_000;
+/** Invitados (o integrantes del equipo) por página: la lista no empuja lo de abajo. */
+const PAGE_SIZE = 10;
+const LIST_ID = 'my-guests-list';
+
+/**
+ * Página actual de una lista. Si la lista se achica (filtro, búsqueda) y la
+ * página queda vacía, muestra la última que tiene algo.
+ */
+function usePage<T>(items: T[]) {
+  const [page, setPage] = useState(0);
+  const pageCount = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
+  const current = Math.min(page, pageCount - 1);
+  return {
+    items: items.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE),
+    page: current,
+    pageCount,
+    setPage,
+    from: current * PAGE_SIZE + 1,
+    to: Math.min((current + 1) * PAGE_SIZE, items.length),
+    total: items.length,
+  };
+}
+
+function Pager({
+  pager,
+  label,
+  className,
+}: {
+  pager: ReturnType<typeof usePage<unknown>>;
+  label: string;
+  className?: string;
+}) {
+  if (pager.pageCount <= 1) return null;
+  return (
+    <nav
+      aria-label={`Páginas de ${label}`}
+      className={cn(
+        'flex items-center justify-between gap-2 px-3 py-2 text-sm text-accent',
+        className,
+      )}
+    >
+      <Button
+        variant='ghost'
+        size='icon'
+        aria-label='Página anterior'
+        disabled={pager.page === 0}
+        onClick={() => pager.setPage(pager.page - 1)}
+      >
+        <ChevronLeft />
+      </Button>
+      <span className='min-w-0 text-center tabular-nums'>
+        {pager.from}–{pager.to} de {pager.total}
+      </span>
+      <Button
+        variant='ghost'
+        size='icon'
+        aria-label='Página siguiente'
+        disabled={pager.page >= pager.pageCount - 1}
+        onClick={() => pager.setPage(pager.page + 1)}
+      >
+        <ChevronRight />
+      </Button>
+    </nav>
+  );
+}
+
+/**
+ * Pestañita que cuelga pegada del recuadro de arriba (la lista abierta o los
+ * filtros con la lista cerrada). El -mt-3 anula el gap-3 del contenedor.
+ */
+function ListToggle({
+  open,
+  onToggle,
+  className,
+}: {
+  open: boolean;
+  onToggle: () => void;
+  className?: string;
+}) {
+  const label = open ? 'Ocultar los nombres' : 'Ver los nombres';
+  return (
+    <button
+      type='button'
+      aria-expanded={open}
+      aria-controls={LIST_ID}
+      aria-label={label}
+      title={label}
+      onClick={onToggle}
+      className={cn(
+        '-mt-3 flex w-full py-1.5 items-center justify-center rounded-b-md border border-t-0 border-stroke/70 bg-white text-accent/60 transition-colors hover:bg-accent-ultra-light hover:text-accent',
+        className,
+      )}
+    >
+      <ChevronUp
+        className={cn('size-4 transition-transform', !open && 'rotate-180')}
+        aria-hidden
+      />
+    </button>
+  );
+}
 
 /** Las escaneadas fuera de horario tienen su propio botón, sólo si hay. */
 const FILTERS: {
@@ -136,37 +245,45 @@ function GuestList({
   showTicketType: boolean;
   emptyMessage: string;
 }) {
+  const pager = usePage(guests);
   if (guests.length === 0) {
     return <p className='p-4 text-center text-accent/70'>{emptyMessage}</p>;
   }
   return (
-    <ul className='divide-y divide-stroke/70'>
-      {guests.map((guest) => {
-        const details = [
-          showTicketType ? guest.ticketTypeName : null,
-          guest.codeShortId !== null ? `#${guest.codeShortId}` : null,
-          guest.sharedWith ? `para ${guest.sharedWith}` : null,
-        ].filter(Boolean);
-        return (
-          <li key={guest.id} className='flex items-center gap-3 px-3 py-2.5'>
-            <GuestIcon guest={guest} />
-            <div className='min-w-0 flex-1'>
-              <p className='truncate font-medium text-accent'>
-                {guest.fullName}
-              </p>
-              {details.length > 0 && (
-                <p className='truncate text-sm text-accent/70'>
-                  {details.join(' · ')}
+    <>
+      <ul className='divide-y divide-stroke/70'>
+        {pager.items.map((guest) => {
+          const details = [
+            showTicketType ? guest.ticketTypeName : null,
+            guest.codeShortId !== null ? `#${guest.codeShortId}` : null,
+            guest.sharedWith ? `para ${guest.sharedWith}` : null,
+          ].filter(Boolean);
+          return (
+            <li key={guest.id} className='flex items-center gap-3 px-3 py-2.5'>
+              <GuestIcon guest={guest} />
+              <div className='min-w-0 flex-1'>
+                <p className='truncate font-medium text-accent'>
+                  {guest.fullName}
                 </p>
-              )}
-            </div>
-            <div className='shrink-0 text-right text-sm'>
-              <GuestStatusLabel guest={guest} />
-            </div>
-          </li>
-        );
-      })}
-    </ul>
+                {details.length > 0 && (
+                  <p className='truncate text-sm text-accent/70'>
+                    {details.join(' · ')}
+                  </p>
+                )}
+              </div>
+              <div className='shrink-0 text-right text-sm'>
+                <GuestStatusLabel guest={guest} />
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <Pager
+        pager={pager}
+        label='invitados'
+        className='border-t border-stroke/70'
+      />
+    </>
   );
 }
 
@@ -198,6 +315,8 @@ export function MyGuests({
   const [filter, setFilter] = useState<GuestFilter>('all');
   const [search, setSearch] = useState('');
   const [openGroups, setOpenGroups] = useState<string[]>([]);
+  // Plegada queda sólo la cuenta de cuántos entraron, sin los nombres.
+  const [listOpen, setListOpen] = useState(true);
 
   const guests = useMemo(() => data?.guests ?? [], [data]);
   const total = useMemo(() => countGuests(guests), [guests]);
@@ -217,6 +336,11 @@ export function MyGuests({
   const title = isTeamLead ? 'Invitados de tu equipo' : 'Mis invitados';
   const searching = search.trim() !== '';
   const emptyMessage = emptyMessageFor(filter, searching);
+  // Al buscar quedan sólo los integrantes con algún resultado.
+  const shownGroups = groups.filter(
+    (group) => !searching || visible(group.guests).length > 0,
+  );
+  const groupPager = usePage(shownGroups);
   // Todos = Faltan entrar + Entraron + escaneadas fuera de horario, como en
   // las demás pantallas (nightMetrics).
   const filterCount: Record<GuestFilter, number> = {
@@ -262,7 +386,11 @@ export function MyGuests({
           <div
             role='group'
             aria-label='Filtrar invitados'
-            className='grid grid-cols-3 gap-1 rounded-lg border border-stroke bg-white p-1'
+            className={cn(
+              'grid grid-cols-3 gap-1 rounded-lg border border-stroke bg-white p-1',
+              // Cerrada, la pestaña cuelga pegada abajo.
+              !listOpen && 'rounded-b-none',
+            )}
           >
             {FILTERS.map((option) => {
               const active = filter === option.value;
@@ -287,6 +415,13 @@ export function MyGuests({
               );
             })}
           </div>
+          {!listOpen && (
+            <ListToggle
+              open={false}
+              onToggle={() => setListOpen(true)}
+              className='rounded-b-lg border-stroke'
+            />
+          )}
 
           {total.outsideWindow > 0 && (
             <button
@@ -315,87 +450,102 @@ export function MyGuests({
             </button>
           )}
 
-          {guests.length > SEARCH_FROM && (
-            <div className='relative'>
-              <Search
-                className='pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-accent/50'
-                aria-hidden
-              />
-              <Input
-                type='search'
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder={
-                  data.inviteCondition === 'INVITATION'
-                    ? 'Buscar por nombre o #código'
-                    : 'Buscar por nombre'
-                }
-                aria-label='Buscar invitado'
-                className='pl-9'
-              />
-            </div>
-          )}
+          {listOpen && (
+            <div id={LIST_ID} className='flex flex-col gap-3'>
+              {guests.length > SEARCH_FROM && (
+                <div className='relative'>
+                  <Search
+                    className='pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-accent/50'
+                    aria-hidden
+                  />
+                  <Input
+                    type='search'
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                    placeholder={
+                      data.inviteCondition === 'INVITATION'
+                        ? 'Buscar por nombre o #código'
+                        : 'Buscar por nombre'
+                    }
+                    aria-label='Buscar invitado'
+                    className='pl-9'
+                  />
+                </div>
+              )}
 
-          {groups.length > 1 ? (
-            <Accordion
-              type='multiple'
-              // Al buscar se abren todos: si no, el resultado queda escondido.
-              value={searching ? groups.map((group) => group.id) : openGroups}
-              onValueChange={setOpenGroups}
-              className='flex flex-col gap-2'
-            >
-              {groups.map((group) => {
-                const list = visible(group.guests);
-                if (searching && list.length === 0) return null;
-                return (
-                  <AccordionItem
-                    key={group.id}
-                    value={group.id}
-                    className='rounded-md border border-stroke/70 bg-white'
-                  >
-                    <AccordionTrigger
-                      className='items-center bg-transparent px-3 py-3 text-accent hover:no-underline'
-                      chevronClassName='text-accent'
-                    >
-                      <span className='flex min-w-0 flex-1 flex-col gap-1.5'>
-                        <span className='flex min-w-0 items-baseline justify-between gap-3'>
-                          <span className='truncate text-base font-semibold'>
-                            {group.name}
-                            {group.isMe && (
-                              <span className='font-normal text-accent/70'>
-                                {' '}
-                                (vos)
+              {groups.length > 1 ? (
+                <Accordion
+                  type='multiple'
+                  // Al buscar se abren todos: si no, el resultado queda escondido.
+                  value={
+                    searching
+                      ? shownGroups.map((group) => group.id)
+                      : openGroups
+                  }
+                  onValueChange={setOpenGroups}
+                  className='flex flex-col gap-2 [&>*:last-child]:rounded-b-none'
+                >
+                  {groupPager.items.map((group) => {
+                    const list = visible(group.guests);
+                    return (
+                      <AccordionItem
+                        key={group.id}
+                        value={group.id}
+                        className='rounded-md border border-stroke/70 bg-white'
+                      >
+                        <AccordionTrigger
+                          className='items-center bg-transparent px-3 py-3 text-accent hover:no-underline'
+                          chevronClassName='text-accent'
+                        >
+                          <span className='flex min-w-0 flex-1 flex-col gap-1.5'>
+                            <span className='flex min-w-0 items-baseline justify-between gap-3'>
+                              <span className='truncate text-base font-semibold'>
+                                {group.name}
+                                {group.isMe && (
+                                  <span className='font-normal text-accent/70'>
+                                    {' '}
+                                    (vos)
+                                  </span>
+                                )}
                               </span>
-                            )}
+                              <span className='shrink-0 text-sm tabular-nums'>
+                                {group.entered} de {group.valid}
+                              </span>
+                            </span>
+                            <EnteredBar count={group} className='h-1.5' />
                           </span>
-                          <span className='shrink-0 text-sm tabular-nums'>
-                            {group.entered} de {group.valid}
-                          </span>
-                        </span>
-                        <EnteredBar count={group} className='h-1.5' />
-                      </span>
-                    </AccordionTrigger>
-                    <AccordionContent
-                      contentClassName='mt-0 w-full rounded-none border-0 border-t border-stroke/70'
-                      className='bg-white p-0'
-                    >
-                      <GuestList
-                        guests={list}
-                        showTicketType={showTicketType}
-                        emptyMessage={emptyMessage}
-                      />
-                    </AccordionContent>
-                  </AccordionItem>
-                );
-              })}
-            </Accordion>
-          ) : (
-            <div className='rounded-md border border-stroke/70 bg-white'>
-              <GuestList
-                guests={visible(sortGuests(guests))}
-                showTicketType={showTicketType}
-                emptyMessage={emptyMessage}
-              />
+                        </AccordionTrigger>
+                        <AccordionContent
+                          contentClassName='mt-0 w-full rounded-none border-0 border-t border-stroke/70'
+                          className='bg-white p-0'
+                        >
+                          <GuestList
+                            key={`${filter}:${search}`}
+                            guests={list}
+                            showTicketType={showTicketType}
+                            emptyMessage={emptyMessage}
+                          />
+                        </AccordionContent>
+                      </AccordionItem>
+                    );
+                  })}
+                  {groupPager.pageCount > 1 && (
+                    <div className='rounded-md border border-stroke/70 bg-white'>
+                      <Pager pager={groupPager} label='integrantes' />
+                    </div>
+                  )}
+                </Accordion>
+              ) : (
+                <div className='rounded-t-md border border-stroke/70 bg-white'>
+                  <GuestList
+                    key={`${filter}:${search}`}
+                    guests={visible(sortGuests(guests))}
+                    showTicketType={showTicketType}
+                    emptyMessage={emptyMessage}
+                  />
+                </div>
+              )}
+              <ListToggle open onToggle={() => setListOpen(false)} />
             </div>
           )}
         </>

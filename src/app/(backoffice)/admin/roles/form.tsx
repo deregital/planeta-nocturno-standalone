@@ -6,22 +6,13 @@ import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 
+import { PermissionMatrix } from '@/components/rbac/PermissionMatrix';
 import { usePermissions } from '@/components/rbac/PermissionsProvider';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
-import {
-  getPermissionDefinition,
-  getPermissionDepth,
-  groupPermissionsByModule,
-  isCapability,
-  type TenantPermission,
-  togglePermission,
-} from '@/lib/rbac/permissions';
-import { cn } from '@/lib/utils';
+import { isCapability, type TenantPermission } from '@/lib/rbac/permissions';
 import { trpc } from '@/server/trpc/client';
 
 export type RoleFormValues = {
@@ -33,7 +24,6 @@ export type RoleFormValues = {
 };
 
 const ROLES_PATH = '/admin/roles' as Route;
-const permissionGroups = groupPermissionsByModule();
 
 export default function RoleForm({
   mode,
@@ -57,7 +47,6 @@ export default function RoleForm({
     () => new Set(initialValues?.permissions ?? []),
     [initialValues?.permissions],
   );
-  const selectedSet = useMemo(() => new Set(selected), [selected]);
 
   const canGrant = (permission: TenantPermission) =>
     can(permission) ||
@@ -80,24 +69,6 @@ export default function RoleForm({
   const createRole = trpc.accessRole.create.useMutation({ onSuccess, onError });
   const updateRole = trpc.accessRole.update.useMutation({ onSuccess, onError });
   const isPending = createRole.isPending || updateRole.isPending;
-
-  function handleToggle(permission: TenantPermission, enabled: boolean) {
-    setSelected((current) => togglePermission(current, permission, enabled));
-  }
-
-  function handleToggleModule(
-    permissions: TenantPermission[],
-    enabled: boolean,
-  ) {
-    setSelected((current) =>
-      permissions
-        .filter((permission) => !enabled || canGrant(permission))
-        .reduce(
-          (acc, permission) => togglePermission(acc, permission, enabled),
-          current,
-        ),
-    );
-  }
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -165,78 +136,11 @@ export default function RoleForm({
           habilitan los permisos que dependen de ellas.
         </p>
 
-        {permissionGroups.map((group) => {
-          const grantable = group.permissions.filter(canGrant);
-          const allSelected =
-            grantable.length > 0 &&
-            grantable.every((permission) => selectedSet.has(permission));
-
-          return (
-            <section key={group.module} className='flex flex-col gap-3'>
-              <div className='flex items-center justify-between gap-3 border-b border-stroke pb-2'>
-                <h3 className='text-sm font-semibold'>{group.label}</h3>
-                <label className='flex cursor-pointer items-center gap-2 text-xs text-muted-foreground'>
-                  <span>Todos</span>
-                  <Switch
-                    checked={allSelected}
-                    disabled={grantable.length === 0}
-                    onCheckedChange={(checked) =>
-                      handleToggleModule(group.permissions, checked)
-                    }
-                  />
-                </label>
-              </div>
-              <div className='flex flex-col gap-2'>
-                {group.permissions.map((permission) => {
-                  const definition = getPermissionDefinition(permission);
-                  const checked = selectedSet.has(permission);
-                  const disabled = !checked && !canGrant(permission);
-                  return (
-                    <label
-                      key={permission}
-                      style={{
-                        marginLeft: `${getPermissionDepth(permission) * 1.5}rem`,
-                      }}
-                      className={cn(
-                        'flex items-center justify-between gap-3 rounded-lg border border-stroke p-3',
-                        checked && 'bg-accent-ultra-light',
-                        disabled
-                          ? 'cursor-not-allowed opacity-60'
-                          : 'cursor-pointer hover:bg-accent-ultra-light',
-                      )}
-                      title={
-                        disabled
-                          ? 'No podés otorgar un permiso que no tenés'
-                          : undefined
-                      }
-                    >
-                      <span className='flex flex-col'>
-                        <span className='flex items-center gap-2 text-sm font-medium'>
-                          {definition.label}
-                          {isCapability(permission) && (
-                            <Badge variant='outline'>Capacidad</Badge>
-                          )}
-                        </span>
-                        {definition.description && (
-                          <span className='text-xs text-muted-foreground'>
-                            {definition.description}
-                          </span>
-                        )}
-                      </span>
-                      <Switch
-                        checked={checked}
-                        disabled={disabled}
-                        onCheckedChange={(value) =>
-                          handleToggle(permission, value)
-                        }
-                      />
-                    </label>
-                  );
-                })}
-              </div>
-            </section>
-          );
-        })}
+        <PermissionMatrix
+          selected={selected}
+          onChange={setSelected}
+          canGrant={canGrant}
+        />
       </fieldset>
 
       <div className='flex gap-2'>
