@@ -8,6 +8,7 @@ import {
   Database,
   Settings,
   Shield,
+  SquareKanban,
   Ticket,
   Undo2,
   UserPen,
@@ -18,6 +19,7 @@ import { useMemo } from 'react';
 
 import SideBarTile from '@/components/admin/SideBarTile';
 import { usePermissions } from '@/components/rbac/PermissionsProvider';
+import { WORKBOARD_PATH } from '@/lib/marketing/workboard';
 import { getVisibleRoutes } from '@/lib/rbac/navigation';
 
 const routeIcons: Record<string, React.ReactNode> = {
@@ -26,6 +28,7 @@ const routeIcons: Record<string, React.ReactNode> = {
   '/admin/event': <Calendar />,
   '/admin/estadisticas': <ChartColumn />,
   '/admin/database': <Database />,
+  [WORKBOARD_PATH]: <SquareKanban />,
   '/admin/arrepentimientos': <Undo2 />,
   '/admin/users': <Users />,
   '/admin/ticketing': <Ticket />,

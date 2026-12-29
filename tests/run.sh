@@ -53,6 +53,7 @@ rapido() {
   step "lectura de QR de contacto" npm run -s test:contact-card-qr
   step "enlaces del usuario" npm run -s test:link-preview
   step "mis invitados (cuentas)" npm run -s test:my-guests
+  step "mesa de trabajo (reglas)" npm run -s test:marketing-board
 }
 
 levantar_stack() {
@@ -75,6 +76,8 @@ stack() {
     env LOAD_ADMIN_DATABASE_URL="$PG_BASE/postgres" npm run -s test:scanner
   step "métricas de la noche" \
     env LOAD_ADMIN_DATABASE_URL="$PG_BASE/postgres" npm run -s test:night-metrics
+  step "mesa de trabajo (servidor)" \
+    env LOAD_ADMIN_DATABASE_URL="$PG_BASE/postgres" npm run -s test:marketing
   step "regresiones del enjambre" npm run -s test:regressions
   step "golden path (e2e)" npm run -s test:e2e
   step "aislamiento entre productoras" aislamiento

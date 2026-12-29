@@ -1,5 +1,6 @@
 import type { Route } from 'next';
 
+import { WORKBOARD_NAME, WORKBOARD_PATH } from '@/lib/marketing/workboard';
 import {
   hasAnyPermission,
   type TenantPermission,
@@ -55,6 +56,11 @@ export const BACKOFFICE_ROUTES: readonly BackofficeRoute[] = [
     href: '/admin/database',
     title: 'Base de Datos',
     anyOf: ['database:read'],
+  },
+  {
+    href: WORKBOARD_PATH as Route,
+    title: WORKBOARD_NAME,
+    anyOf: ['marketing:read'],
   },
   // Arrepentimientos desactivado: por ahora el comprador pide el reembolso por
   // mail al contacto de la productora (ver /arrepentimiento).

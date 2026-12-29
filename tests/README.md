@@ -18,17 +18,18 @@ carpeta pisó `.next`). Si el golden path pide más códigos de invitación:
 
 **Rápidas** (sin nada levantado):
 
-| Suite                           | Comando                    | Qué cuida                                                                  |
-| ------------------------------- | -------------------------- | -------------------------------------------------------------------------- |
-| [eslint/](eslint)               | `test:eslint-rule`         | Las reglas propias: aislamiento de bases por productora y desbordes mobile |
-| `instance-resolution.test.mjs`  | `test:instance-resolution` | Qué plataforma atiende cada dominio                                        |
-| `environment.test.mjs`          | `test:environment`         | Variables de entorno de single y multi-tenant                              |
-| `guide-videos.test.mjs`         | `test:guide-videos`        | Qué video de ayuda corresponde a cada pantalla                             |
-| `night-range.test.ts`           | `test:night-range`         | Rangos de fechas de 06:00 a 06:00 y qué compras cuentan como entradas      |
-| `user-import-roundtrip.test.ts` | `test:user-import`         | Exportar e importar usuarios sin perder datos                              |
-| `ticket-pdf.test.ts`            | `test:ticket-pdf`          | Entrada con diseño propio del evento; sin fondo, sale la de siempre        |
-| `my-guests.test.ts`             | `test:my-guests`           | "Mis invitados": cuántos entraron, filtros, búsqueda y equipo del jefe     |
-| `control-kpis.test.ts`          | `test:control-kpis`        | Cifras del panel central: qué va en Hoy, ritmo, totales, mes y ranking     |
+| Suite                           | Comando                    | Qué cuida                                                                           |
+| ------------------------------- | -------------------------- | ----------------------------------------------------------------------------------- |
+| [eslint/](eslint)               | `test:eslint-rule`         | Las reglas propias: aislamiento de bases por productora y desbordes mobile          |
+| `instance-resolution.test.mjs`  | `test:instance-resolution` | Qué plataforma atiende cada dominio                                                 |
+| `environment.test.mjs`          | `test:environment`         | Variables de entorno de single y multi-tenant                                       |
+| `guide-videos.test.mjs`         | `test:guide-videos`        | Qué video de ayuda corresponde a cada pantalla                                      |
+| `night-range.test.ts`           | `test:night-range`         | Rangos de fechas de 06:00 a 06:00 y qué compras cuentan como entradas               |
+| `user-import-roundtrip.test.ts` | `test:user-import`         | Exportar e importar usuarios sin perder datos                                       |
+| `ticket-pdf.test.ts`            | `test:ticket-pdf`          | Entrada con diseño propio del evento; sin fondo, sale la de siempre                 |
+| `my-guests.test.ts`             | `test:my-guests`           | "Mis invitados": cuántos entraron, filtros, búsqueda y equipo del jefe              |
+| `marketing-board.test.ts`       | `test:marketing-board`     | Mesa de Trabajo: mover contactos sin perder la cuenta, y el link de Instagram       |
+| `control-kpis.test.ts`          | `test:control-kpis`        | Cifras del panel central: qué va en Hoy, ritmo, totales, mes y ranking              |
 
 **Con el stack simulado** ([stack/](stack/README.md): la app real compilada, con Postgres
 en Docker y Mercado Pago, mails, S3 y Neon simulados; nada sale a servicios reales):
@@ -37,12 +38,13 @@ en Docker y Mercado Pago, mails, S3 y Neon simulados; nada sale a servicios real
 | ------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [scanner/](scanner)             | `test:scanner`       | Escaneo online y en modo rápido, sincronización y fuera de horario                                                                                          |
 | [night-metrics/](night-metrics) | `test:night-metrics` | Qué cuenta como entrada, ingreso y recaudado; las estadísticas de la app, "Mis invitados", los pedidos de Pluto y el panel central con una productora caída |
+| [marketing/](marketing)         | `test:marketing`     | Mesa de Trabajo: permisos, envío desde la base de datos, etapas, responsables, grupos, notas y 15.000 contactos                                                           |
 | [isolation/](isolation)         | `test:isolation`     | Que una productora no pueda leer datos de otra                                                                                                              |
 | [stack/regressions.ts](stack)   | `test:regressions`   | Los 17 arreglos de lo que encontró el enjambre en noviembre                                                                                                 |
 | [e2e/](e2e/README.md)           | `test:e2e`           | El golden path en un navegador: evento, compra paga y gratis, organizadores, puerta y gestión                                                               |
 | [mobile/overflow.mjs](mobile)   | `test:mobile`        | Todas las pantallas y modals por rol a 360 px, sin desbordes                                                                                                |
 
-`test:scanner`, `test:night-metrics` y `test:isolation` necesitan variables del stack; `tests/run.sh` se las
+`test:scanner`, `test:night-metrics`, `test:marketing` y `test:isolation` necesitan variables del stack; `tests/run.sh` se las
 pasa. Para correrlas sueltas, ver el encabezado de cada archivo.
 
 **A mano, cuando haga falta** (no corren en los PRs):

@@ -45,6 +45,8 @@ model User {
   refundedWithdrawals  WithdrawalRequest[]    @relation("USER_X_REFUNDED_WITHDRAWAL")
   organizerContacts    OrganizerContact[]     @relation("USER_X_ORGANIZER_CONTACT")
   links                UserLink[]             @relation("USER_X_USER_LINK")
+  marketingActivities  MarketingActivity[]    @relation("USER_X_MARKETING_ACTIVITY")
+  marketingContacts    MarketingContact[]     @relation("USER_X_MARKETING_CONTACT")
   authorizedEvents     Event[]                @relation("EVENT_X_USER")
   eventListOrders      UserEventListOrder[]   @relation("USER_X_EVENT_LIST_ORDER")
   eventsOrganized      EventXOrganizer[]      @relation("ORGANIZER_X_EVENT")
@@ -625,6 +627,88 @@ model UserLink {
 
   @@index([userId, position], map: "userLink_userId_position_idx")
   @@map("userLink")
+}
+
+/// Columna de la Mesa de Trabajo (Marketing).
+model MarketingStage {
+  id        String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name      String
+  /// Clave de la paleta de la app (src/lib/marketing/workboard.ts).
+  color     String             @default("slate")
+  position  Int                @default(0)
+  createdAt DateTime           @default(dbgenerated("CURRENT_TIMESTAMP")) @db.Timestamptz
+  contacts  MarketingContact[] @relation("MARKETING_STAGE_X_CONTACT")
+
+  @@map("marketingStage")
+}
+
+/// Persona de la base de datos (un DNI) en la Mesa de Trabajo.
+model MarketingContact {
+  id             String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  dni            String                   @unique
+  /// Copia de los datos al agregarla: se muestran los de su último ticket, y
+  /// éstos si ya no le queda ninguno.
+  fullName       String
+  mail           String
+  phoneNumber    String
+  instagram      String?
+  stageId        String                   @db.Uuid
+  stage          MarketingStage           @relation("MARKETING_STAGE_X_CONTACT", fields: [stageId], references: [id], onDelete: Restrict)
+  /// Quién se ocupa del contacto.
+  assigneeId     String?                  @db.Uuid
+  assignee       User?                    @relation("USER_X_MARKETING_CONTACT", fields: [assigneeId], references: [id], onDelete: SetNull)
+  stageChangedAt DateTime                 @default(dbgenerated("CURRENT_TIMESTAMP")) @db.Timestamptz
+  createdAt      DateTime                 @default(dbgenerated("CURRENT_TIMESTAMP")) @db.Timestamptz
+  groups         MarketingContactXGroup[] @relation("MARKETING_CONTACT_X_GROUP")
+  activities     MarketingActivity[]      @relation("MARKETING_CONTACT_X_ACTIVITY")
+
+  @@index([stageId, stageChangedAt(sort: Desc)])
+  @@index([assigneeId])
+  @@map("marketingContact")
+}
+
+/// Grupo de contactos, compartido por la productora. Nombre único sin
+/// distinguir mayúsculas (en la migración 20261228120000_marketing_workboard:
+/// Prisma no expresa índices sobre expresiones).
+model MarketingGroup {
+  id        String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name      String
+  createdAt DateTime                 @default(dbgenerated("CURRENT_TIMESTAMP")) @db.Timestamptz
+  contacts  MarketingContactXGroup[] @relation("MARKETING_GROUP_X_CONTACT")
+
+  @@map("marketingGroup")
+}
+
+model MarketingContactXGroup {
+  contactId String           @db.Uuid
+  contact   MarketingContact @relation("MARKETING_CONTACT_X_GROUP", fields: [contactId], references: [id], onDelete: Cascade)
+  groupId   String           @db.Uuid
+  group     MarketingGroup   @relation("MARKETING_GROUP_X_CONTACT", fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@id([contactId, groupId])
+  @@index([groupId])
+  @@map("marketingContactXGroup")
+}
+
+/// Historial del contacto: cuándo entró, cada cambio de etapa y las notas.
+model MarketingActivity {
+  id        String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  contactId String           @db.Uuid
+  contact   MarketingContact @relation("MARKETING_CONTACT_X_ACTIVITY", fields: [contactId], references: [id], onDelete: Cascade)
+  /// 'added', 'moved', 'note' o 'assigned'.
+  kind      String
+  /// La nota o, en 'assigned', el nombre del responsable (null: ninguno).
+  note      String?
+  /// Nombres y no ids: el historial se entiende aunque la etapa ya no exista.
+  fromStage String?
+  toStage   String?
+  authorId  String?          @db.Uuid
+  author    User?            @relation("USER_X_MARKETING_ACTIVITY", fields: [authorId], references: [id], onDelete: SetNull)
+  createdAt DateTime         @default(dbgenerated("CURRENT_TIMESTAMP")) @db.Timestamptz
+
+  @@index([contactId, createdAt(sort: Desc)])
+  @@index([authorId])
+  @@map("marketingActivity")
 }
 
 model EventCategory {

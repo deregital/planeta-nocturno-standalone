@@ -211,6 +211,26 @@ export const TENANT_PERMISSION_DEFINITIONS = [
     parent: 'database:read',
   },
 
+  // Mesa de Trabajo
+  {
+    key: 'marketing:read',
+    label: 'Ver la Mesa de Trabajo',
+    description:
+      'Tablero con el seguimiento de los contactos: ve los datos y las notas de todas las personas que se hayan mandado ahí',
+  },
+  {
+    key: 'marketing:update',
+    label: 'Gestionar contactos de la Mesa de Trabajo',
+    description:
+      'Mover de etapa, dejar notas, armar grupos y quitar contactos. Para mandar gente nueva hace falta también ver la base de datos',
+    parent: 'marketing:read',
+  },
+  {
+    key: 'marketing:configure',
+    label: 'Editar las etapas de la Mesa de Trabajo',
+    parent: 'marketing:update',
+  },
+
   // Organizadores
   {
     key: 'organizers:read',
@@ -571,6 +591,7 @@ export const PERMISSION_MODULE_LABELS: Record<string, string> = {
   withdrawals: 'Arrepentimientos',
   scanner: 'Escaneo',
   database: 'Base de datos',
+  marketing: 'Mesa de Trabajo',
   organizers: 'Organizadores',
   organizer: 'Actúa como organizador',
   users: 'Usuarios',

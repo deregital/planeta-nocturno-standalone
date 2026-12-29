@@ -8,6 +8,7 @@ import { eventsRouter } from '@/server/routers/events';
 import { featureRouter } from '@/server/routers/feature';
 import { locationRouter } from '@/server/routers/location';
 import { mailRouter } from '@/server/routers/mail';
+import { marketingRouter } from '@/server/routers/marketing';
 import { mercadoPagoRouter } from '@/server/routers/mercado-pago';
 import { paymentsRouter } from '@/server/routers/payments';
 import { organizerRouter } from '@/server/routers/organizer';
@@ -39,6 +40,7 @@ export const appRouter = router({
   scanner: scannerRouter,
   contacts: contactsRouter,
   withdrawal: withdrawalRouter,
+  marketing: marketingRouter,
 });
 
 export type AppRouter = typeof appRouter;

@@ -1225,6 +1225,164 @@ export const userLink = pgTable(
   ],
 );
 
+/** Columna de la Mesa de Trabajo (Marketing). */
+export const marketingStage = pgTable('marketingStage', {
+  id: uuid().defaultRandom().primaryKey().notNull(),
+  name: text().notNull(),
+  /** Clave de la paleta de la app (src/lib/marketing/workboard.ts). */
+  color: text().default('slate').notNull(),
+  position: integer().default(0).notNull(),
+  createdAt: timestamp({ withTimezone: true, mode: 'string' })
+    .default(sql`CURRENT_TIMESTAMP`)
+    .notNull(),
+});
+
+/** Persona de la base de datos (un DNI) en la Mesa de Trabajo. */
+export const marketingContact = pgTable(
+  'marketingContact',
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    dni: text().notNull(),
+    /**
+     * Copia de los datos al agregarla: se muestran los de su último ticket, y
+     * éstos si ya no le queda ninguno.
+     */
+    fullName: text().notNull(),
+    mail: text().notNull(),
+    phoneNumber: text().notNull(),
+    instagram: text(),
+    stageId: uuid().notNull(),
+    /** Quién se ocupa del contacto. */
+    assigneeId: uuid(),
+    stageChangedAt: timestamp({ withTimezone: true, mode: 'string' })
+      .default(sql`CURRENT_TIMESTAMP`)
+      .notNull(),
+    createdAt: timestamp({ withTimezone: true, mode: 'string' })
+      .default(sql`CURRENT_TIMESTAMP`)
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex('marketingContact_dni_key').using(
+      'btree',
+      table.dni.asc().nullsLast().op('text_ops'),
+    ),
+    index('marketingContact_stageId_stageChangedAt_idx').using(
+      'btree',
+      table.stageId.asc().nullsLast().op('uuid_ops'),
+      table.stageChangedAt.desc().nullsFirst().op('timestamptz_ops'),
+    ),
+    foreignKey({
+      columns: [table.stageId],
+      foreignColumns: [marketingStage.id],
+      name: 'marketingContact_stageId_fkey',
+    })
+      .onUpdate('cascade')
+      .onDelete('restrict'),
+    index('marketingContact_assigneeId_idx').using(
+      'btree',
+      table.assigneeId.asc().nullsLast().op('uuid_ops'),
+    ),
+    foreignKey({
+      columns: [table.assigneeId],
+      foreignColumns: [user.id],
+      name: 'marketingContact_assigneeId_fkey',
+    })
+      .onUpdate('cascade')
+      .onDelete('set null'),
+  ],
+);
+
+/** Grupo de contactos de la Mesa de Trabajo, compartido por la productora. */
+export const marketingGroup = pgTable(
+  'marketingGroup',
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    name: text().notNull(),
+    createdAt: timestamp({ withTimezone: true, mode: 'string' })
+      .default(sql`CURRENT_TIMESTAMP`)
+      .notNull(),
+  },
+  () => [
+    uniqueIndex('marketingGroup_name_key').using('btree', sql`lower(name)`),
+  ],
+);
+
+export const marketingContactXGroup = pgTable(
+  'marketingContactXGroup',
+  {
+    contactId: uuid().notNull(),
+    groupId: uuid().notNull(),
+  },
+  (table) => [
+    index('marketingContactXGroup_groupId_idx').using(
+      'btree',
+      table.groupId.asc().nullsLast().op('uuid_ops'),
+    ),
+    foreignKey({
+      columns: [table.contactId],
+      foreignColumns: [marketingContact.id],
+      name: 'marketingContactXGroup_contactId_fkey',
+    })
+      .onUpdate('cascade')
+      .onDelete('cascade'),
+    foreignKey({
+      columns: [table.groupId],
+      foreignColumns: [marketingGroup.id],
+      name: 'marketingContactXGroup_groupId_fkey',
+    })
+      .onUpdate('cascade')
+      .onDelete('cascade'),
+    primaryKey({
+      columns: [table.contactId, table.groupId],
+      name: 'marketingContactXGroup_pkey',
+    }),
+  ],
+);
+
+/** Historial de un contacto: cuándo entró, cada cambio de etapa y las notas. */
+export const marketingActivity = pgTable(
+  'marketingActivity',
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    contactId: uuid().notNull(),
+    kind: text().$type<'added' | 'moved' | 'note' | 'assigned'>().notNull(),
+    /** La nota o, en 'assigned', el nombre del responsable (null: ninguno). */
+    note: text(),
+    /** Nombres y no ids: se entiende aunque la etapa ya no exista. */
+    fromStage: text(),
+    toStage: text(),
+    authorId: uuid(),
+    createdAt: timestamp({ withTimezone: true, mode: 'string' })
+      .default(sql`CURRENT_TIMESTAMP`)
+      .notNull(),
+  },
+  (table) => [
+    index('marketingActivity_contactId_createdAt_idx').using(
+      'btree',
+      table.contactId.asc().nullsLast().op('uuid_ops'),
+      table.createdAt.desc().nullsFirst().op('timestamptz_ops'),
+    ),
+    index('marketingActivity_authorId_idx').using(
+      'btree',
+      table.authorId.asc().nullsLast().op('uuid_ops'),
+    ),
+    foreignKey({
+      columns: [table.contactId],
+      foreignColumns: [marketingContact.id],
+      name: 'marketingActivity_contactId_fkey',
+    })
+      .onUpdate('cascade')
+      .onDelete('cascade'),
+    foreignKey({
+      columns: [table.authorId],
+      foreignColumns: [user.id],
+      name: 'marketingActivity_authorId_fkey',
+    })
+      .onUpdate('cascade')
+      .onDelete('set null'),
+  ],
+);
+
 /** Código de invitación de una entrada eliminada, guardado para restaurarla. */
 export type DeletedTicketInvitationSnapshot = {
   organizerId: string;

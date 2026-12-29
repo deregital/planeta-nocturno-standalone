@@ -9,6 +9,7 @@ import {
   ArrowUpDown,
   Cake,
   MoreHorizontal,
+  SquareKanban,
   UserPlusIcon,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
@@ -16,7 +17,10 @@ import { useMemo, useState } from 'react';
 
 import { CreateOrganizerForm } from '@/components/admin/users/CreateOrganizerForm';
 import { DataTable } from '@/components/common/DataTable';
+import { SendToWorkboardDialog } from '@/components/marketing/SendToWorkboardDialog';
+import { useCan } from '@/components/rbac/PermissionsProvider';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -38,6 +42,10 @@ import {
   formatDateOnly,
   tryDateOnlyToLocalDate,
 } from '@/lib/date-only';
+import {
+  MAX_CONTACTS_PER_REQUEST,
+  WORKBOARD_NAME,
+} from '@/lib/marketing/workboard';
 import { genderTranslation } from '@/lib/translations';
 import { daysUntilBirthday } from '@/lib/utils';
 import { type EmittedBuyerTable } from '@/server/schemas/emitted-tickets';
@@ -435,6 +443,54 @@ export const emittedBuyerColumns: StrictColumnDef<EmittedBuyerTableWithId>[] = [
   },
 ];
 
+const SELECT_COLUMN_ID = 'select';
+const EXPORT_EXCLUDED = [SELECT_COLUMN_ID];
+
+/** Casilla para mandar gente a la Mesa de Trabajo. */
+function selectColumn({
+  selected,
+  allSelected,
+  onSelect,
+  onSelectAll,
+}: {
+  selected: ReadonlySet<string>;
+  allSelected: boolean;
+  onSelect: (dni: string, value: boolean) => void;
+  onSelectAll: (value: boolean) => void;
+}): StrictColumnDef<EmittedBuyerTableWithId> {
+  // La celda entera es la zona táctil: errarle a la casilla abría la ficha.
+  const cellClassName =
+    'flex min-h-10 min-w-10 cursor-pointer items-center justify-center';
+  return {
+    id: SELECT_COLUMN_ID,
+    size: 40,
+    header: () => (
+      <label className={cellClassName}>
+        <Checkbox
+          checked={allSelected}
+          onCheckedChange={(value) => onSelectAll(value === true)}
+          aria-label='Elegir a todos los resultados'
+        />
+      </label>
+    ),
+    cell: ({ row }) => (
+      <label
+        className={cellClassName}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <Checkbox
+          checked={selected.has(row.original.dni)}
+          onCheckedChange={(value) =>
+            onSelect(row.original.dni, value === true)
+          }
+          aria-label={`Elegir a ${row.original.fullName}`}
+        />
+      </label>
+    ),
+    meta: { exportValue: () => '', exportHeader: '' },
+  };
+}
+
 interface TicketsTableProps {
   columns: StrictColumnDef<EmittedBuyerTableWithId, unknown>[];
   data: (EmittedBuyerTable & { buyerCode: string })[];
@@ -498,6 +554,40 @@ export function DatabaseTable({
     });
   }, [dataWithIdFilteredByMonth, globalFilter]);
 
+  const canSendToBoard = useCan('marketing:update');
+  // Se conserva al cambiar el filtro: se puede juntar gente de varias búsquedas.
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [sendOpen, setSendOpen] = useState(false);
+
+  const tableColumns = useMemo(() => {
+    if (!canSendToBoard) return columns;
+    return [
+      selectColumn({
+        selected,
+        allSelected:
+          filteredData.length > 0 &&
+          filteredData.every((item) => selected.has(item.dni)),
+        onSelect: (dni, value) =>
+          setSelected((current) => {
+            const next = new Set(current);
+            if (value) next.add(dni);
+            else next.delete(dni);
+            return next;
+          }),
+        onSelectAll: (value) =>
+          setSelected((current) => {
+            const next = new Set(current);
+            for (const { dni } of filteredData) {
+              if (value) next.add(dni);
+              else next.delete(dni);
+            }
+            return next;
+          }),
+      }),
+      ...columns,
+    ];
+  }, [canSendToBoard, columns, filteredData, selected]);
+
   const handleRowClick = (id: string) => {
     if (onClickRow) {
       onClickRow(id);
@@ -560,7 +650,7 @@ export function DatabaseTable({
       </div>
 
       <DataTable
-        columns={columns}
+        columns={tableColumns}
         data={filteredData}
         onClickRow={clickableRow ? handleRowClick : undefined}
         initialSortingColumn={{
@@ -570,7 +660,41 @@ export function DatabaseTable({
         exportFileName={'Base de Datos'}
         requirePasswordForExport={true}
         exportPermission='exports:database'
+        exportExcludeColumnIds={EXPORT_EXCLUDED}
       />
+
+      {canSendToBoard && selected.size > 0 && (
+        <div
+          role='region'
+          aria-label='Personas elegidas'
+          className='border-stroke sticky bottom-2 z-30 mx-4 flex min-w-0 flex-wrap items-center gap-2 rounded-lg border bg-white p-3 shadow-lg'
+        >
+          <p className='text-accent-dark flex-1 text-sm font-semibold'>
+            {selected.size.toLocaleString('es-AR')}{' '}
+            {selected.size === 1 ? 'elegida' : 'elegidas'}
+            {selected.size > MAX_CONTACTS_PER_REQUEST &&
+              ` (hasta ${MAX_CONTACTS_PER_REQUEST.toLocaleString('es-AR')} por envío)`}
+          </p>
+          <Button variant='ghost' onClick={() => setSelected(new Set())}>
+            Limpiar
+          </Button>
+          <Button
+            className='w-full sm:w-auto'
+            disabled={selected.size > MAX_CONTACTS_PER_REQUEST}
+            onClick={() => setSendOpen(true)}
+          >
+            <SquareKanban /> Enviar a {WORKBOARD_NAME}
+          </Button>
+        </div>
+      )}
+      {canSendToBoard && (
+        <SendToWorkboardDialog
+          open={sendOpen}
+          onOpenChange={setSendOpen}
+          dnis={[...selected]}
+          onSent={() => setSelected(new Set())}
+        />
+      )}
     </div>
   );
 }

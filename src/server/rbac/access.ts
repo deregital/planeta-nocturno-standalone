@@ -96,7 +96,7 @@ export function resolveRolePermissions(
   return stored;
 }
 
-export async function loadRolesWithPermissions(db: Db) {
+export async function loadRolesWithPermissions(db: Pick<Db, 'query'>) {
   const roles = await db.query.accessRole.findMany({
     with: { accessRolePermissions: { columns: { permission: true } } },
   });
@@ -121,7 +121,7 @@ export async function loadRolesWithPermissions(db: Db) {
 
 /** Roles que incluyen el permiso: sirve para filtrar usuarios por capacidad. */
 export async function getRoleIdsWithPermission(
-  db: Db,
+  db: Pick<Db, 'query'>,
   permission: TenantPermission,
 ) {
   const roles = await loadRolesWithPermissions(db);
