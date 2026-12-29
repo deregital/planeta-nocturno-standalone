@@ -114,6 +114,7 @@ export default async function RootLayout({
               siteUrl: instance.siteUrl,
               hue: instance.hue,
               saturation: instance.saturation,
+              edition: instance.edition,
             }}
           >
             <TRPCReactProvider>

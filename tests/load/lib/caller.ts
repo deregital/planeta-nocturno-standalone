@@ -19,6 +19,7 @@ export const loadInstance: ResolvedInstance = {
   faviconUrl: null,
   hue: 200,
   saturation: 100,
+  edition: 'todo',
   mercadoPagoAccessToken: null,
   mercadoPagoRefreshToken: null,
   database: { url: 'unused' },

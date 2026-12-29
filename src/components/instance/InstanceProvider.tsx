@@ -1,5 +1,7 @@
 'use client';
 
+import type { EditionId } from '@/editions/types';
+
 import { createContext, useContext } from 'react';
 
 export type PublicInstance = {
@@ -9,6 +11,7 @@ export type PublicInstance = {
   siteUrl: string;
   hue: number;
   saturation: number;
+  edition: EditionId;
 };
 
 const InstanceContext = createContext<PublicInstance | null>(null);

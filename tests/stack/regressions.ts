@@ -193,6 +193,7 @@ async function main() {
     faviconUrl: null,
     hue: 265,
     saturation: 80,
+    edition: 'todo',
     mercadoPagoAccessToken: tenant.mp,
     mercadoPagoRefreshToken: null,
     database: { name: 'tenant_1_prueba' },

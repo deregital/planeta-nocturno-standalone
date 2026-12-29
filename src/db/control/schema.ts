@@ -75,6 +75,8 @@ export const tenants = pgTable('tenants', {
   faviconUrl: text('favicon_url'),
   hue: integer(),
   saturation: integer(),
+  /** Tipo de plataforma (`EDITION_IDS`): define módulos, menú y pantallas. */
+  edition: varchar({ length: 32 }).notNull().default('todo'),
   mpAccessToken: text('mp_access_token'),
   mpRefreshToken: text('mp_refresh_token'),
   mpAccessTokenExpiresAt: timestamp('mp_access_token_expires_at', {

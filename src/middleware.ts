@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 
+import { EDITIONS, parseEdition } from '@/editions/registry';
+import { routeByEdition } from '@/editions/route-request';
 import {
   isControlSessionValid,
   isTenantSessionValid,
@@ -37,8 +39,13 @@ export default authMiddleware(async function middleware(request) {
     return NextResponse.next({ request: { headers } });
   }
 
-  if (createSingleTenantConfig(process.env)) {
-    return NextResponse.next({ request: { headers } });
+  const singleTenantConfig = createSingleTenantConfig(process.env);
+  if (singleTenantConfig) {
+    return routeByEdition(
+      request,
+      headers,
+      EDITIONS[parseEdition(singleTenantConfig.edition)],
+    );
   }
 
   let target;
@@ -141,7 +148,11 @@ export default authMiddleware(async function middleware(request) {
     }
 
     headers.set(TENANT_ID_HEADER, tenant.slug);
-    return NextResponse.next({ request: { headers } });
+    return routeByEdition(
+      request,
+      headers,
+      EDITIONS[parseEdition(tenant.edition)],
+    );
   } catch (error) {
     logger.error('Tenant lookup failed', {
       instance_key: target.slug,

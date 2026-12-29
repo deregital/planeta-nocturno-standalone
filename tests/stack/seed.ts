@@ -90,6 +90,7 @@ function instanceFor(
     faviconUrl: null,
     hue: 265,
     saturation: 80,
+    edition: 'todo',
     mercadoPagoAccessToken: mp,
     mercadoPagoRefreshToken: mp ? MP_REFRESH_TOKEN : null,
     database: { name: databaseName },

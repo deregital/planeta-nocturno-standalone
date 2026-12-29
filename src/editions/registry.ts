@@ -1,0 +1,28 @@
+import {
+  DEFAULT_EDITION,
+  type Edition,
+  EDITION_IDS,
+  type EditionId,
+} from '@/editions/types';
+
+/**
+ * Qué trae cada edition. Es el único lugar que las conoce a todas: el resto del
+ * código pregunta por lo que la edition define, nunca por cuál es.
+ */
+export const EDITIONS: Record<EditionId, Edition> = {
+  todo: { name: 'Todo', screensFolder: null, screens: [] },
+  expo: { name: 'Expo', screensFolder: 'expo', screens: [] },
+  fiestas: { name: 'Fiestas', screensFolder: 'fiestas', screens: [] },
+  simplificado: {
+    name: 'Simplificado',
+    screensFolder: 'fiestas',
+    screens: [],
+  },
+  egresados: { name: 'Egresados', screensFolder: 'egresados', screens: [] },
+};
+
+/** Un valor vacío o desconocido se lee como la edition por defecto. */
+export function parseEdition(value: string | null | undefined): EditionId {
+  const id = value?.trim().toLowerCase();
+  return EDITION_IDS.find((edition) => edition === id) ?? DEFAULT_EDITION;
+}

@@ -37,6 +37,8 @@ export type SingleTenantConfig = {
   faviconUrl: string | null;
   hue: number;
   saturation: number;
+  /** Tal como está en el entorno: la interpreta `parseEdition`. */
+  edition: string | null;
   mercadoPagoAccessToken: string | null;
   mercadoPagoRefreshToken: string | null;
 };
@@ -87,6 +89,8 @@ export function createSingleTenantConfig(
       0,
       100,
     ),
+    // Opcional y fuera de SINGLE_TENANT_ENV_KEYS: sola no activa este modo.
+    edition: readOptionalValue(environment, 'INSTANCE_EDITION') ?? null,
     mercadoPagoAccessToken:
       readOptionalValue(environment, 'MP_ACCESS_TOKEN') ?? null,
     mercadoPagoRefreshToken:

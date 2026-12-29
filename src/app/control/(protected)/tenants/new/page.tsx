@@ -7,6 +7,7 @@ import TenantForm from '@/app/control/(protected)/tenants/new/form';
 import { Button } from '@/components/ui/button';
 import { getControlDb } from '@/db/control/client';
 import { tenants } from '@/db/control/schema';
+import { parseEdition } from '@/editions/registry';
 import { requirePermissionOrRedirect } from '@/server/control/can-manage-tenants';
 import {
   getTenantInitialRoleIds,
@@ -80,6 +81,7 @@ export default async function NewTenantPage({
                 faviconUrl: retryTenant.faviconUrl ?? '',
                 hue: String(retryTenant.hue ?? 200),
                 saturation: String(retryTenant.saturation ?? 100),
+                edition: parseEdition(retryTenant.edition),
               }
             : undefined
         }
@@ -105,6 +107,7 @@ async function getRetryTenant(
       faviconUrl: tenants.faviconUrl,
       hue: tenants.hue,
       saturation: tenants.saturation,
+      edition: tenants.edition,
     })
     .from(tenants)
     .where(

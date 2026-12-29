@@ -70,6 +70,7 @@ export type TenantFormValues = {
   faviconUrl: string;
   hue: string;
   saturation: string;
+  edition: string;
   adminFullName: string;
   adminEmail: string;
   adminUsername: string;
@@ -246,6 +247,7 @@ export async function createTenant(
           faviconUrl: data.faviconUrl,
           hue: data.hue,
           saturation: data.saturation,
+          edition: data.edition,
           updatedAt: new Date(),
         })
         .where(
@@ -272,6 +274,7 @@ export async function createTenant(
             faviconUrl: data.faviconUrl,
             hue: data.hue,
             saturation: data.saturation,
+            edition: data.edition,
             createdByControlAdminId: controlAdminSession.user.id,
           })
           .returning({ id: tenants.id });
@@ -382,6 +385,7 @@ function getFormValues(formData: FormData): TenantFormValues {
     faviconUrl: value('faviconUrl'),
     hue: value('hue'),
     saturation: value('saturation'),
+    edition: value('edition'),
     adminFullName: value('adminFullName'),
     adminEmail: value('adminEmail'),
     adminUsername: value('adminUsername'),

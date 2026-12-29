@@ -20,8 +20,9 @@ carpeta pisó `.next`). Si el golden path pide más códigos de invitación:
 
 | Suite                           | Comando                    | Qué cuida                                                                           |
 | ------------------------------- | -------------------------- | ----------------------------------------------------------------------------------- |
-| [eslint/](eslint)               | `test:eslint-rule`         | Las reglas propias: aislamiento de bases por productora y desbordes mobile          |
+| [eslint/](eslint)               | `test:eslint-rule`         | Las reglas propias: aislamiento de bases por productora, desbordes mobile y editions |
 | `instance-resolution.test.mjs`  | `test:instance-resolution` | Qué plataforma atiende cada dominio                                                 |
+| `editions.test.ts`              | `test:editions`            | Qué pantalla abre cada URL según la edition, y que `/ed` no se abra a mano          |
 | `environment.test.mjs`          | `test:environment`         | Variables de entorno de single y multi-tenant                                       |
 | `guide-videos.test.mjs`         | `test:guide-videos`        | Qué video de ayuda corresponde a cada pantalla                                      |
 | `night-range.test.ts`           | `test:night-range`         | Rangos de fechas de 06:00 a 06:00 y qué compras cuentan como entradas               |

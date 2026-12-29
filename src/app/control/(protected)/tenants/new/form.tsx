@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { useActionState, useEffect, useState } from 'react';
 
 import TenantColorFields from '@/app/control/(protected)/tenants/color-fields';
+import TenantEditionField from '@/app/control/(protected)/tenants/edition-field';
 import TenantFaviconField from '@/app/control/(protected)/tenants/favicon-field';
 import {
   checkSubdomainAvailability,
@@ -25,6 +26,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import { Textarea } from '@/components/ui/textarea';
+import { DEFAULT_EDITION } from '@/editions/types';
 
 import 'react-phone-number-input/style.css';
 
@@ -38,6 +40,7 @@ const emptyValues: TenantFormValues = {
   faviconUrl: '',
   hue: '200',
   saturation: '100',
+  edition: DEFAULT_EDITION,
   adminFullName: '',
   adminEmail: '',
   adminUsername: '',
@@ -135,6 +138,10 @@ export default function TenantForm({
             type='email'
             defaultValue={values.contactEmail}
             error={state.errors?.contactEmail}
+          />
+          <TenantEditionField
+            defaultValue={values.edition}
+            error={state.errors?.edition}
           />
           <div className='space-y-1 md:col-span-2'>
             <Label htmlFor='slug'>

@@ -9,6 +9,7 @@ import {
   updateTenant,
 } from '@/app/control/(protected)/tenants/[id]/action';
 import TenantColorFields from '@/app/control/(protected)/tenants/color-fields';
+import TenantEditionField from '@/app/control/(protected)/tenants/edition-field';
 import TenantFaviconField from '@/app/control/(protected)/tenants/favicon-field';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -88,6 +89,10 @@ export default function TenantEditForm({
           type='email'
           defaultValue={values.contactEmail}
           error={state.errors?.contactEmail}
+        />
+        <TenantEditionField
+          defaultValue={values.edition}
+          error={state.errors?.edition}
         />
         <div className='space-y-1 md:col-span-2'>
           <Label htmlFor='slug'>Subdominio</Label>

@@ -46,6 +46,7 @@ export type TenantEditValues = {
   faviconUrl: string;
   hue: string;
   saturation: string;
+  edition: string;
 };
 
 type TenantEditField = keyof TenantEditValues;
@@ -170,6 +171,7 @@ export async function updateTenant(
           faviconUrl: data.faviconUrl,
           hue: data.hue,
           saturation: data.saturation,
+          edition: data.edition,
           updatedAt: new Date(),
         })
         .where(and(tenantFilter, eq(tenants.slug, tenant.slug)))
@@ -244,5 +246,6 @@ function getFormValues(formData: FormData): TenantEditValues {
     faviconUrl: value('faviconUrl'),
     hue: value('hue'),
     saturation: value('saturation'),
+    edition: value('edition'),
   };
 }

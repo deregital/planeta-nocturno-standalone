@@ -36,6 +36,7 @@ rapido() {
   step "tipos" npx tsc --noEmit
   step "reglas de ESLint propias" npm run -s test:eslint-rule
   step "resolución de plataforma" npm run -s test:instance-resolution
+  step "editions (rutas por tipo de plataforma)" npm run -s test:editions
   step "variables de entorno" npm run -s test:environment
   step "videos de ayuda" npm run -s test:guide-videos
   step "rangos de fechas (06:00 a 06:00)" npm run -s test:night-range

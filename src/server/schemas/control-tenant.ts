@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { EDITION_IDS } from '@/editions/types';
 import { isReservedTenantSlug } from '@/lib/tenancy/host';
 
 export const tenantMetadataSchema = z.object({
@@ -40,6 +41,7 @@ export const tenantMetadataSchema = z.object({
     .transform((value) => value || null),
   hue: z.coerce.number().int().min(0).max(360),
   saturation: z.coerce.number().int().min(0).max(100),
+  edition: z.enum(EDITION_IDS, 'Elegí una edition'),
 });
 
 export const tenantSubdomainSchema = z

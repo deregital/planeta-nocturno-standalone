@@ -1,0 +1,1 @@
+ALTER TABLE "tenants" ADD COLUMN "edition" varchar(32) DEFAULT 'todo' NOT NULL;

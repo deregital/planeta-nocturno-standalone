@@ -4,6 +4,8 @@ import { and, desc, eq, inArray, or } from 'drizzle-orm';
 
 import { getControlDb } from '@/db/control/client';
 import { tenants, tenantSlugAliases } from '@/db/control/schema';
+import { parseEdition } from '@/editions/registry';
+import { type EditionId } from '@/editions/types';
 import {
   getRequestHost,
   getRequestOrigin,
@@ -26,6 +28,7 @@ export type ResolvedInstance = {
   faviconUrl: string | null;
   hue: number;
   saturation: number;
+  edition: EditionId;
   mercadoPagoAccessToken: string | null;
   mercadoPagoRefreshToken: string | null;
   database: { url: string } | { name: string };
@@ -48,6 +51,7 @@ export async function resolveInstance(
       faviconUrl: singleTenantConfig.faviconUrl,
       hue: singleTenantConfig.hue,
       saturation: singleTenantConfig.saturation,
+      edition: parseEdition(singleTenantConfig.edition),
       mercadoPagoAccessToken: singleTenantConfig.mercadoPagoAccessToken,
       mercadoPagoRefreshToken: singleTenantConfig.mercadoPagoRefreshToken,
       database: { url: singleTenantConfig.databaseUrl },
@@ -94,6 +98,7 @@ async function resolveMultiTenantInstance(
     faviconUrl: tenant.faviconUrl,
     hue: tenant.hue ?? 200,
     saturation: tenant.saturation ?? 100,
+    edition: parseEdition(tenant.edition),
     mercadoPagoAccessToken: tenant.mpAccessToken,
     mercadoPagoRefreshToken: tenant.mpRefreshToken,
     database: { name: tenant.databaseName },
@@ -156,6 +161,7 @@ async function queryTenantByHostSlug(slug: string) {
       faviconUrl: tenants.faviconUrl,
       hue: tenants.hue,
       saturation: tenants.saturation,
+      edition: tenants.edition,
       mpAccessToken: tenants.mpAccessToken,
       mpRefreshToken: tenants.mpRefreshToken,
       databaseName: tenants.databaseName,

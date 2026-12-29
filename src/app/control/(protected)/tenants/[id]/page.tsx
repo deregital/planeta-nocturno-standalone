@@ -7,6 +7,7 @@ import TenantEditForm from '@/app/control/(protected)/tenants/[id]/form';
 import { Button } from '@/components/ui/button';
 import { getControlDb } from '@/db/control/client';
 import { tenants, tenantSlugAliases } from '@/db/control/schema';
+import { parseEdition } from '@/editions/registry';
 import { requirePermissionOrRedirect } from '@/server/control/can-manage-tenants';
 import { tenantVisibilityFilter } from '@/server/control/tenant-access';
 import { activeTenantSlugAlias } from '@/server/control/tenant-slug';
@@ -44,6 +45,7 @@ export default async function EditTenantPage({
       faviconUrl: tenants.faviconUrl,
       hue: tenants.hue,
       saturation: tenants.saturation,
+      edition: tenants.edition,
       status: tenants.status,
       databaseName: tenants.databaseName,
     })
@@ -109,6 +111,7 @@ export default async function EditTenantPage({
           faviconUrl: tenant.faviconUrl ?? '',
           hue: String(tenant.hue ?? 200),
           saturation: String(tenant.saturation ?? 100),
+          edition: parseEdition(tenant.edition),
         }}
       />
     </div>

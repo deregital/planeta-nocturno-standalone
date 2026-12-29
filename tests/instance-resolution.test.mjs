@@ -70,6 +70,7 @@ test('crea y normaliza la configuración single-tenant', () => {
       faviconUrl: 'https://cliente.example.com/favicon.ico',
       hue: 210,
       saturation: 80,
+      edition: null,
       mercadoPagoAccessToken: 'access-token',
       mercadoPagoRefreshToken: 'refresh-token',
     },
@@ -91,6 +92,23 @@ test('permite configurar Mercado Pago y el favicon después del build', () => {
   assert.equal(config?.faviconUrl, null);
   assert.equal(config?.mercadoPagoAccessToken, null);
   assert.equal(config?.mercadoPagoRefreshToken, null);
+});
+
+test('lee INSTANCE_EDITION, que sola no activa el modo single-tenant', () => {
+  assert.equal(createSingleTenantConfig({ INSTANCE_EDITION: 'expo' }), null);
+
+  const config = createSingleTenantConfig({
+    DATABASE_URL: 'postgresql://example/database',
+    INSTANCE_CONTACT_EMAIL: 'contacto@example.com',
+    INSTANCE_EDITION: ' expo ',
+    INSTANCE_WEB_URL: 'https://cliente.example.com',
+    NEXT_PUBLIC_HUE: '210',
+    NEXT_PUBLIC_INSTANCE_DESCRIPTION: 'Descripción',
+    NEXT_PUBLIC_INSTANCE_NAME: 'Cliente',
+    NEXT_PUBLIC_SATURATION: '80',
+    NEXT_PUBLIC_SITE_URL: 'https://tickets.cliente.example.com',
+  });
+  assert.equal(config?.edition, 'expo');
 });
 
 test('trata todas las variables vacías como configuración multi-tenant', () => {

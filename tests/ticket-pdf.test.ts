@@ -43,6 +43,7 @@ const INSTANCE: ResolvedInstance = {
   faviconUrl: null,
   hue: 200,
   saturation: 100,
+  edition: 'todo',
   mercadoPagoAccessToken: null,
   mercadoPagoRefreshToken: null,
   database: { name: 'test' },
