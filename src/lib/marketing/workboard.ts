@@ -11,6 +11,10 @@ export const STAGE_NAME_MAX_LENGTH = 30;
 export const MAX_STAGES = 12;
 export const GROUP_NAME_MAX_LENGTH = 30;
 export const NOTE_MAX_LENGTH = 1000;
+export const WHATSAPP_MESSAGE_MAX_LENGTH = 1000;
+
+/** En el mensaje de WhatsApp, se cambia por el nombre de pila del contacto. */
+export const NAME_PLACEHOLDER = '{nombre}';
 
 /** Contactos por pedido (mandar, mover, agrupar o quitar). */
 export const MAX_CONTACTS_PER_REQUEST = 20_000;
@@ -60,6 +64,24 @@ export function instagramUrl(value: string | null | undefined) {
   return /^[\w.]{1,30}$/.test(handle)
     ? `https://instagram.com/${handle}`
     : null;
+}
+
+/** El mensaje para una persona, con su nombre de pila. */
+export function fillWhatsappMessage(message: string, fullName: string) {
+  const [first = ''] = fullName.trim().split(/\s+/);
+  // Muchos se cargan todo en mayúsculas o en minúsculas: "Hola JUAN" suena a grito.
+  const name =
+    first === first.toUpperCase() || first === first.toLowerCase()
+      ? first.charAt(0).toUpperCase() + first.slice(1).toLowerCase()
+      : first;
+  return message.replace(/\{nombre\}/gi, () => name).trim();
+}
+
+/** Chat con ese teléfono, con el mensaje ya escrito si hay uno. */
+export function whatsappUrl(phone: string, text = '') {
+  const digits = phone.replace(/\D/g, '');
+  if (!digits) return null;
+  return `https://wa.me/${digits}${text && `?text=${encodeURIComponent(text)}`}`;
 }
 
 type BoardLike = {

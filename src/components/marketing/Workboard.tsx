@@ -12,7 +12,7 @@ import {
   useSensor,
   useSensors,
 } from '@dnd-kit/core';
-import { Columns3, Tags, Trash2, X } from 'lucide-react';
+import { Columns3, MessageSquareText, Tags, Trash2, X } from 'lucide-react';
 import { type Route } from 'next';
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -30,6 +30,7 @@ import { GroupsDialog } from '@/components/marketing/GroupsDialog';
 import { STAGE_COLOR_CLASSES } from '@/components/marketing/stage-colors';
 import { StagesDialog } from '@/components/marketing/StagesDialog';
 import { StageSelect } from '@/components/marketing/StageSelect';
+import { WhatsappMessageDialog } from '@/components/marketing/WhatsappMessageDialog';
 import { useCan } from '@/components/rbac/PermissionsProvider';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -209,10 +210,12 @@ function shortName(name: string) {
 export function Workboard({
   initialBoard,
   initialAssignee,
+  initialWhatsappMessage,
 }: {
   initialBoard: Board;
   /** El filtro con el que se trajo `initialBoard`. */
   initialAssignee: string | null;
+  initialWhatsappMessage: string;
 }) {
   const utils = trpc.useUtils();
   const canUpdate = useCan('marketing:update');
@@ -236,7 +239,7 @@ export function Workboard({
   const [removingIds, setRemovingIds] = useState<readonly string[]>(NO_IDS);
   const [selectingStageId, setSelectingStageId] = useState<string | null>(null);
   const [dialog, setDialog] = useState<
-    'stages' | 'groups' | 'bulk-groups' | null
+    'stages' | 'groups' | 'bulk-groups' | 'message' | null
   >(null);
   /** Lo que se prendió o apagó en "Agrupar", por si hay elegidos sin traer. */
   const [bulkGroups, setBulkGroups] = useState<Record<string, boolean>>({});
@@ -265,6 +268,10 @@ export function Workboard({
     refetchInterval: () => (movesUnrefreshed.current ? false : 60_000),
   });
   const board = query.data ?? initialBoard;
+  const { data: whatsappMessage } = trpc.marketing.whatsappMessage.useQuery(
+    undefined,
+    { initialData: initialWhatsappMessage },
+  );
 
   // Lo elegido puede dejar de verse con otro filtro: se empieza de nuevo.
   const clearSelection = () => setSelected(new Set());
@@ -509,6 +516,7 @@ export function Workboard({
     assigneeName: assignee
       ? undefined
       : (memberNames.get(contact.assigneeId ?? '') ?? 'Sin responsable'),
+    whatsappMessage,
     canUpdate,
     selected: selected.has(contact.id),
     onSelect: (value: boolean) =>
@@ -528,7 +536,15 @@ export function Workboard({
           {WORKBOARD_NAME}
         </h1>
         {/* En el celular van sólo los íconos: el lugar es para los contactos. */}
-        <div className='flex shrink-0 gap-2'>
+        <div className='flex shrink-0 gap-1.5 sm:gap-2 max-sm:[&>button]:px-2'>
+          <Button
+            variant='outline'
+            aria-label='Mi mensaje de WhatsApp'
+            onClick={() => setDialog('message')}
+          >
+            <MessageSquareText />{' '}
+            <span className='hidden sm:inline'>Mi mensaje</span>
+          </Button>
           {canUpdate && (
             <Button
               variant='outline'
@@ -861,6 +877,7 @@ export function Workboard({
       <ContactDialog
         contactId={openContactId}
         board={board}
+        whatsappMessage={whatsappMessage}
         onClose={() => setOpenContactId(null)}
         onMove={moveTo}
         onAssign={assignTo}
@@ -872,6 +889,11 @@ export function Workboard({
         }}
       />
 
+      <WhatsappMessageDialog
+        open={dialog === 'message'}
+        onOpenChange={(open) => !open && setDialog(null)}
+        message={whatsappMessage}
+      />
       <StagesDialog
         open={dialog === 'stages'}
         onOpenChange={(open) => !open && setDialog(null)}

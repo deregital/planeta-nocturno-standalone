@@ -12,6 +12,7 @@ import {
   saveStagesSchema,
   setContactsGroupSchema,
   stageContactIdsSchema,
+  whatsappMessageSchema,
 } from '@/server/schemas/marketing';
 import {
   addContacts,
@@ -23,6 +24,7 @@ import {
   getBoard,
   getContact,
   getStageContactIds,
+  getWhatsappMessage,
   listGroups,
   listMembers,
   listStages,
@@ -30,6 +32,7 @@ import {
   removeContacts,
   renameGroup,
   saveStages,
+  saveWhatsappMessage,
   setContactsGroup,
 } from '@/server/services/marketingBoard';
 import { permissionProcedure, router } from '@/server/trpc';
@@ -134,6 +137,17 @@ export const marketingRouter = router({
   deleteGroup: updateProcedure
     .input(z.uuid())
     .mutation(({ ctx, input }) => deleteGroup(ctx.db, input)),
+
+  /** Personal: cada uno lee y edita sólo el suyo, así que alcanza con ver. */
+  whatsappMessage: readProcedure.query(({ ctx }) =>
+    getWhatsappMessage(ctx.db, ctx.session.user.id),
+  ),
+
+  saveWhatsappMessage: readProcedure
+    .input(whatsappMessageSchema)
+    .mutation(({ ctx, input }) =>
+      saveWhatsappMessage(ctx.db, ctx.session.user.id, input),
+    ),
 
   saveStages: permissionProcedure('marketing:configure')
     .input(saveStagesSchema)

@@ -47,6 +47,7 @@ model User {
   links                UserLink[]             @relation("USER_X_USER_LINK")
   marketingActivities  MarketingActivity[]    @relation("USER_X_MARKETING_ACTIVITY")
   marketingContacts    MarketingContact[]     @relation("USER_X_MARKETING_CONTACT")
+  marketingMessage     MarketingMessage?
   authorizedEvents     Event[]                @relation("EVENT_X_USER")
   eventListOrders      UserEventListOrder[]   @relation("USER_X_EVENT_LIST_ORDER")
   eventsOrganized      EventXOrganizer[]      @relation("ORGANIZER_X_EVENT")
@@ -709,6 +710,15 @@ model MarketingActivity {
   @@index([contactId, createdAt(sort: Desc)])
   @@index([authorId])
   @@map("marketingActivity")
+}
+
+/// Mesa de Trabajo: el mensaje con el que cada usuario abre WhatsApp.
+model MarketingMessage {
+  userId  String @id @db.Uuid
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  message String
+
+  @@map("marketingWhatsappMessage")
 }
 
 model EventCategory {

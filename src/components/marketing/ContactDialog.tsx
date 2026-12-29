@@ -24,7 +24,10 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
-import { NOTE_MAX_LENGTH } from '@/lib/marketing/workboard';
+import {
+  fillWhatsappMessage,
+  NOTE_MAX_LENGTH,
+} from '@/lib/marketing/workboard';
 import { type RouterOutputs } from '@/server/routers/app';
 import { trpc } from '@/server/trpc/client';
 
@@ -156,6 +159,7 @@ function Activity({
 export function ContactDialog({
   contactId,
   board,
+  whatsappMessage,
   onClose,
   onMove,
   onAssign,
@@ -164,6 +168,7 @@ export function ContactDialog({
 }: {
   contactId: string | null;
   board: Board;
+  whatsappMessage: string;
   onClose: () => void;
   onMove: (ids: string[], stageId: string) => Promise<void>;
   onAssign: (ids: string[], assigneeId: string | null) => Promise<void>;
@@ -223,6 +228,10 @@ export function ContactDialog({
                 phoneNumber={contact.phoneNumber.replace(/\D/g, '')}
                 instagram={contact.instagram?.trim().replace(/^@/, '')}
                 mail={contact.mail}
+                whatsappText={fillWhatsappMessage(
+                  whatsappMessage,
+                  contact.fullName,
+                )}
               />
               {canSeeDatabase && (
                 <Link

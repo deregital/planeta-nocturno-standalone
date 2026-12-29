@@ -7,9 +7,11 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import {
+  fillWhatsappMessage,
   instagramUrl,
   moveContactsInBoard,
   toStageColor,
+  whatsappUrl,
 } from '@/lib/marketing/workboard';
 
 const card = (id: string, stageId: string) => ({
@@ -40,6 +42,20 @@ describe('mesa de trabajo', () => {
     for (const value of [null, '', '-', '@', 'no tengo', 'a@mail.com']) {
       assert.equal(instagramUrl(value), null, String(value));
     }
+  });
+
+  it('abre WhatsApp con el mensaje y el nombre de pila', () => {
+    const hola = (name: string) => fillWhatsappMessage('Hola {nombre}!', name);
+    assert.equal(hola('Ana Pérez'), 'Hola Ana!');
+    assert.equal(hola('  JUAN PABLO DÍAZ'), 'Hola Juan!');
+    assert.equal(hola('sofía'), 'Hola Sofía!');
+    assert.equal(hola('$& X'), 'Hola $&!');
+    assert.equal(
+      whatsappUrl('+54 9 11 2233-4455', '¿Venís? 20% & más\n#fiesta'),
+      'https://wa.me/5491122334455?text=%C2%BFVen%C3%ADs%3F%2020%25%20%26%20m%C3%A1s%0A%23fiesta',
+    );
+    assert.equal(whatsappUrl('1122334455'), 'https://wa.me/1122334455');
+    assert.equal(whatsappUrl('no tengo', 'Hola'), null);
   });
 
   it('mueve de varias etapas a la vez y ajusta los totales', () => {

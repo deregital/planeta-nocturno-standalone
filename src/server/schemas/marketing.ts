@@ -10,6 +10,7 @@ import {
   NOTE_MAX_LENGTH,
   STAGE_COLORS,
   STAGE_NAME_MAX_LENGTH,
+  WHATSAPP_MESSAGE_MAX_LENGTH,
 } from '@/lib/marketing/workboard';
 
 const noteSchema = z
@@ -95,6 +96,14 @@ export const addNoteSchema = z.object({
   contactId: z.uuid(),
   note: noteSchema.min(1, { error: 'Escribí la nota' }),
 });
+
+/** Vacío: sin mensaje. */
+export const whatsappMessageSchema = z
+  .string()
+  .trim()
+  .max(WHATSAPP_MESSAGE_MAX_LENGTH, {
+    error: `El mensaje no puede superar los ${WHATSAPP_MESSAGE_MAX_LENGTH} caracteres`,
+  });
 
 export const saveStagesSchema = z.object({
   /** Todas las etapas que quedan, en orden. Sin id, es nueva. */

@@ -25,6 +25,7 @@ import {
   marketingContactXGroup,
   marketingGroup,
   marketingStage,
+  marketingWhatsappMessage,
   ticketGroup,
   user,
 } from '@/drizzle/schema';
@@ -824,4 +825,28 @@ export function saveStages(
         .where(inArray(marketingStage.id, [...deletedIds]));
     }
   });
+}
+
+/** El mensaje propio de cada usuario; vacío si no tiene. */
+export async function getWhatsappMessage(db: Db, userId: string) {
+  const [row] = await db
+    .select({ message: marketingWhatsappMessage.message })
+    .from(marketingWhatsappMessage)
+    .where(eq(marketingWhatsappMessage.userId, userId));
+  return row?.message ?? '';
+}
+
+export async function saveWhatsappMessage(
+  db: Db,
+  userId: string,
+  message: string,
+) {
+  await db
+    .insert(marketingWhatsappMessage)
+    .values({ userId, message })
+    .onConflictDoUpdate({
+      target: marketingWhatsappMessage.userId,
+      set: { message },
+    });
+  return message;
 }

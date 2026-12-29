@@ -285,6 +285,22 @@ describe('tablero', () => {
     assert.equal((await movesOf(ids[0]!)).length, 4);
   });
 
+  it('cada uno tiene su mensaje de WhatsApp', async () => {
+    refreshOrganizer();
+    assert.equal(await admin.marketing.whatsappMessage(), '');
+    await admin.marketing.saveWhatsappMessage('  Hola {nombre}  ');
+    await organizer.marketing.saveWhatsappMessage('Buenas');
+    await admin.marketing.saveWhatsappMessage('Hola {nombre}!');
+    assert.equal(await admin.marketing.whatsappMessage(), 'Hola {nombre}!');
+    assert.equal(await organizer.marketing.whatsappMessage(), 'Buenas');
+    await admin.marketing.saveWhatsappMessage('');
+    assert.equal(await admin.marketing.whatsappMessage(), '');
+    await expectTrpcError(
+      admin.marketing.saveWhatsappMessage('a'.repeat(1001)),
+      'BAD_REQUEST',
+    );
+  });
+
   it('cada uno borra sólo sus notas', async () => {
     refreshOrganizer();
     const card = await cardOf(dnis[2]!);

@@ -52,6 +52,7 @@ test('de la base de clientes a la mesa de trabajo, y seguimiento desde el celula
     [event.id],
   );
   // El stack se reusa entre corridas: que siempre arranque afuera del tablero.
+  await query('DELETE FROM "marketingWhatsappMessage"');
   await query('DELETE FROM "marketingContact" WHERE dni = $1', [persona.dni]);
 
   await entrar(escritorio, 'admin');
@@ -93,6 +94,23 @@ test('de la base de clientes a la mesa de trabajo, y seguimiento desde el celula
   );
   await sinDesbordes(celular, 'la mesa de trabajo');
 
+  // El mensaje propio ya aparece escrito al abrir WhatsApp.
+  await celular.getByRole('button', { name: 'Mi mensaje de WhatsApp' }).click();
+  const mensaje = celular.getByRole('dialog');
+  await mensaje.getByLabel('Mensaje de WhatsApp').fill('Te esperamos, ');
+  await mensaje.getByRole('button', { name: 'Insertar nombre' }).click();
+  await expect(mensaje.getByText('Te esperamos, María')).toBeVisible();
+  await sinDesbordes(celular, 'el mensaje de WhatsApp');
+  await mensaje.getByRole('button', { name: 'Guardar' }).click();
+  await expect(mensaje).toBeHidden();
+  const conMensaje = /wa\.me\/\d+\?text=Te%20esperamos%2C%20[^{%]/;
+  const whatsapp = tarjeta.getByRole('link', { name: /por WhatsApp$/ });
+  await expect(whatsapp).toHaveAttribute('href', conMensaje);
+  await celular.reload();
+  await expect(whatsapp.first()).toHaveAttribute('href', conMensaje);
+  await celular.getByLabel('Buscar contactos').fill(persona.dni);
+  await expect(tarjeta).toHaveCount(1);
+
   // Se arrastra a otra etapa: sale de ésta y aparece en la otra. Y se puede volver.
   await arrastrarConElDedo(celular, tarjeta, 'Contactado');
   await expect(tarjeta).toBeHidden();
@@ -107,6 +125,10 @@ test('de la base de clientes a la mesa de trabajo, y seguimiento desde el celula
     .click();
   const detalle = celular.getByRole('dialog');
   await expect(detalle.getByText(event.name)).toBeVisible();
+  await expect(detalle.getByRole('link', { name: 'WhatsApp' })).toHaveAttribute(
+    'href',
+    conMensaje,
+  );
   await detalle.getByLabel('Nota nueva').fill('Respondió que viene');
   await detalle.getByRole('button', { name: 'Guardar nota' }).click();
   await expect(

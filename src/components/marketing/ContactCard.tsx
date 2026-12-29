@@ -8,17 +8,16 @@ import { GripVertical } from 'lucide-react';
 import { Instagram } from '@/components/icons/Instagram';
 import { WhatsApp } from '@/components/icons/WhatsApp';
 import { Checkbox } from '@/components/ui/checkbox';
-import { instagramUrl } from '@/lib/marketing/workboard';
+import {
+  fillWhatsappMessage,
+  instagramUrl,
+  whatsappUrl,
+} from '@/lib/marketing/workboard';
 import { cn } from '@/lib/utils';
 import { type RouterOutputs } from '@/server/routers/app';
 
 export type Board = RouterOutputs['marketing']['board'];
 export type BoardContact = Board['contacts'][number];
-
-export function whatsappUrl(phone: string) {
-  const digits = phone.replace(/\D/g, '');
-  return digits ? `https://wa.me/${digits}` : null;
-}
 
 /**
  * Dos renglones y nada más: con 100 contactos por etapa, lo que importa es ver
@@ -28,6 +27,7 @@ export function ContactCard({
   contact,
   groups,
   assigneeName,
+  whatsappMessage,
   canUpdate,
   selected,
   onSelect,
@@ -38,6 +38,8 @@ export function ContactCard({
   groups: Board['groups'];
   /** Sólo cuando se ven contactos de varias personas. */
   assigneeName?: string;
+  /** El mensaje de quien mira, con el que se abre WhatsApp. */
+  whatsappMessage: string;
   canUpdate: boolean;
   selected: boolean;
   onSelect: (selected: boolean) => void;
@@ -49,7 +51,10 @@ export function ContactCard({
     id: overlay ? `overlay-${contact.id}` : contact.id,
     disabled: overlay || !canUpdate,
   });
-  const whatsapp = whatsappUrl(contact.phoneNumber);
+  const whatsapp = whatsappUrl(
+    contact.phoneNumber,
+    fillWhatsappMessage(whatsappMessage, contact.fullName),
+  );
   const instagram = instagramUrl(contact.instagram);
   const details = [
     ...groups

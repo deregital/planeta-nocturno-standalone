@@ -8,6 +8,8 @@ interface BuyerLinksParams {
   instagram?: string | null;
   phoneNumber?: string | null;
   mail?: string | null;
+  /** Mensaje que ya aparece escrito al abrir WhatsApp. */
+  whatsappText?: string;
   className?: string;
 }
 
@@ -15,6 +17,7 @@ export default function BuyerLinks({
   instagram,
   phoneNumber,
   mail,
+  whatsappText,
   className,
 }: BuyerLinksParams) {
   return (
@@ -37,7 +40,7 @@ export default function BuyerLinks({
       )}
       {phoneNumber && (
         <a
-          href={`https://wa.me/${phoneNumber}`}
+          href={`https://wa.me/${phoneNumber}${whatsappText ? `?text=${encodeURIComponent(whatsappText)}` : ''}`}
           target='_blank'
           rel='noopener noreferrer'
           aria-label='WhatsApp'

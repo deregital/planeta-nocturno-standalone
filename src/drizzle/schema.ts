@@ -1383,6 +1383,24 @@ export const marketingActivity = pgTable(
   ],
 );
 
+/** Mesa de Trabajo: el mensaje con el que cada usuario abre WhatsApp. */
+export const marketingWhatsappMessage = pgTable(
+  'marketingWhatsappMessage',
+  {
+    userId: uuid().primaryKey().notNull(),
+    message: text().notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.userId],
+      foreignColumns: [user.id],
+      name: 'marketingWhatsappMessage_userId_fkey',
+    })
+      .onUpdate('cascade')
+      .onDelete('cascade'),
+  ],
+);
+
 /** Código de invitación de una entrada eliminada, guardado para restaurarla. */
 export type DeletedTicketInvitationSnapshot = {
   organizerId: string;
