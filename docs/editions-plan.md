@@ -3,21 +3,21 @@
 Un solo sistema (datos, API, pagos, puerta, mails) con varias ediciones. Cada edition define sus
 módulos, palabras, menú, inicio y pantallas. Todas usan el mismo kit visual.
 
-Estado: etapa 1 y rol expositor de Expo (Contactos, Escanear, Invitar, Mi QR) hechos, sin publicar. La etapa 2 espera la tabla de módulos.
+Estado: etapa 1 y rol expositor de Expo (Contactos, Escanear, Invitar, Mi QR, Perfil) hechos, sin publicar. Sigue la etapa 2.
 
 ## Decisiones
 
-| Tema | Decisión |
-|---|---|
-| Diseño | Kit compartido; pantallas, menú e inicio propios por edition |
-| Editions | `todo`, `expo`, `fiestas`, `simplificado`, `egresados` |
-| Plataformas actuales | Quedan en `todo`: no cambia nada para nadie |
-| `todo` | Conserva las pantallas de hoy, con todos los módulos |
-| `simplificado` | Usa las pantallas de `fiestas` con menos módulos y otro inicio |
-| Cambiar de edition | Sólo desde la administración central. No toca los datos |
+| Tema                          | Decisión                                                                         |
+| ----------------------------- | -------------------------------------------------------------------------------- |
+| Diseño                        | Kit compartido; pantallas, menú e inicio propios por edition                     |
+| Editions                      | `todo`, `expo`, `fiestas`, `simplificado`, `egresados`                           |
+| Plataformas actuales          | Quedan en `todo`: no cambia nada para nadie                                      |
+| `todo`                        | Conserva las pantallas de hoy, con todos los módulos                             |
+| `simplificado`                | Usa las pantallas de `fiestas` con menos módulos y otro inicio                   |
+| Cambiar de edition            | Sólo desde la administración central. No toca los datos                          |
 | Qué módulos trae cada edition | Lo necesario y nada de más. Ante la duda, apagado: sumarlo después no rompe nada |
-| Excepciones por plataforma | No hay. Quien necesite algo distinto usa `todo` |
-| Idioma de la interfaz | "ticket", nunca "entrada", aunque el diseño diga lo contrario |
+| Excepciones por plataforma    | No hay. Quien necesite algo distinto usa `todo`                                  |
+| Idioma de la interfaz         | "ticket", nunca "entrada", aunque el diseño diga lo contrario                    |
 
 ## Cómo queda en el código
 
@@ -109,16 +109,16 @@ Cada etapa es un PR o más y se puede publicar sola.
 Los diseños muestran funciones que hoy no existen. Una pantalla se publica sin ellas: no se dibuja un
 botón que no hace nada. Cada función nueva va en su propio PR.
 
-| Función que está en los diseños y no en el sistema | Edition | Etapa |
-|---|---|---|
-| Marcar un contacto como "contactado" | Expo | 3 |
-| Pase de varios días, con un ingreso por día | Expo | 3 |
-| Informe de cierre | Expo | 3 |
-| Pasar un ticket a otra persona | Fiestas | 4 |
-| Sumarse por link | Egresados | 5 |
-| Aprobación del representante | Egresados | 5 |
-| Pedir más lugares | Egresados | 5 |
-| La fecha como entidad propia | Egresados | 5 |
+| Función que está en los diseños y no en el sistema | Edition   | Etapa |
+| -------------------------------------------------- | --------- | ----- |
+| Marcar un contacto como "contactado"               | Expo      | 3     |
+| Pase de varios días, con un ingreso por día        | Expo      | 3     |
+| Informe de cierre                                  | Expo      | 3     |
+| Pasar un ticket a otra persona                     | Fiestas   | 4     |
+| Sumarse por link                                   | Egresados | 5     |
+| Aprobación del representante                       | Egresados | 5     |
+| Pedir más lugares                                  | Egresados | 5     |
+| La fecha como entidad propia                       | Egresados | 5     |
 
 ### Etapa 1: base
 
@@ -133,10 +133,10 @@ resolución de instancia, middleware en los dos modos, y `npm run test:pr`.
 Una pantalla real antes de tocar permisos. Sólo la ve quien agenda contactos en una plataforma `expo`;
 el resto del panel sigue con el armazón de siempre.
 
-| Celular lento simulado, 200 contactos | Actual | Expo |
-|---|---|---|
-| Código que baja | 609 KB | 415 KB |
-| Primer contacto visible (HTTP/2) | 5,7 s | 4,6 s |
+| Celular lento simulado, 200 contactos | Actual | Expo   |
+| ------------------------------------- | ------ | ------ |
+| Código que baja                       | 609 KB | 415 KB |
+| Primer contacto visible (HTTP/2)      | 5,7 s  | 4,6 s  |
 
 - `todo` baja 1 KB más y tarda unos 0,15 s más en Contactos (dentro de la variación entre corridas).
 - Se separó la lógica de contactos (`src/features/contacts`) y las dos pantallas la comparten.
@@ -148,14 +148,18 @@ el resto del panel sigue con el armazón de siempre.
 Después se sumaron Escanear, Invitar y Mi QR, con la misma idea: la lógica se comparte
 (`useContactScanner`, `useInvitationCodes`, `useQrDataUrl`, `organizerEventUrl`) y sólo cambia el diseño.
 
-| Celular lento simulado, HTTP/2 | Actual | Expo |
-|---|---|---|
-| Invitar (antes Mis eventos): código que baja | 593 KB | 418 KB |
-| Invitar: responde al toque | 5,9 a 6,6 s | 4,6 s |
-| Escanear: código que baja | 507 KB | 500 KB |
-| Escanear: cámara andando | 5,8 s | 5,5 a 6,3 s |
+| Celular lento simulado, HTTP/2               | Actual      | Expo        |
+| -------------------------------------------- | ----------- | ----------- |
+| Invitar (antes Mis eventos): código que baja | 593 KB      | 418 KB      |
+| Invitar: responde al toque                   | 5,9 a 6,6 s | 4,6 s       |
+| Escanear: código que baja                    | 507 KB      | 500 KB      |
+| Escanear: cámara andando                     | 5,8 s       | 5,5 a 6,3 s |
 
 - Mi QR no es una ruta: se abre sobre la pantalla actual (`?mi-qr`) sin pedirle nada al servidor.
+- Perfil es el quinto ítem de la barra: datos propios, links, otras secciones (si tiene) y cerrar
+  sesión. No hay otro menú.
+- El organizador de Expo no ve Base de datos: ni en el menú ni por URL (`organizerDatabase` en el
+  registro). La API todavía le responde lo suyo; se cierra con la etapa 2.
 - Falta porque la función no existe: equipo del expositor, dictar la nota, informe de cierre.
 - El detalle del evento (`/organization/event/[slug]`) sigue con el diseño anterior.
 
@@ -200,42 +204,45 @@ y la fecha como entidad. Necesita su propio diseño de datos antes de empezar.
 
 ## Riesgos
 
-| Riesgo | Cómo se cubre |
-|---|---|
-| Romper una plataforma en uso | Todas arrancan en `todo`; se cambia de a una |
-| Cada edition suma pruebas y mantenimiento | Kit común, y sólo las pantallas que de verdad cambian |
+| Riesgo                                     | Cómo se cubre                                         |
+| ------------------------------------------ | ----------------------------------------------------- |
+| Romper una plataforma en uso               | Todas arrancan en `todo`; se cambia de a una          |
+| Cada edition suma pruebas y mantenimiento  | Kit común, y sólo las pantallas que de verdad cambian |
 | Un arreglo llega a una edition y a otra no | Lógica en `src/features`, no copiada en las pantallas |
-| Pantalla propia sin control de permisos | Un test recorre las de `/ed` sin sesión y sin permiso |
+| Pantalla propia sin control de permisos    | Un test recorre las de `/ed` sin sesión y sin permiso |
 
 ## Por definir
 
-| Pregunta | Traba |
-|---|---|
-| Qué módulos trae cada edition | Etapa 2 |
-| Cómo se ve el panel en computadora (sólo hay diseños de celular) | Etapa 3 |
-| Qué estética lleva el kit: la de "Pantallas" o una de las "Tres direcciones" | Etapa 3 |
-| Qué saca Simplificado | Final de la etapa 4 |
-| Si cada curso es un evento o un grupo dentro de la fecha | Etapa 5 |
-| El mail al sumarse al curso: el diseño lo promete, pero no lo pide | Etapa 5 |
+| Pregunta                                                                     | Traba               |
+| ---------------------------------------------------------------------------- | ------------------- |
+| Cómo entran las carpetas en Fiestas                                          | Etapa 4             |
+| Cómo se ve el panel en computadora (sólo hay diseños de celular)             | Etapa 3             |
+| Qué estética lleva el kit: la de "Pantallas" o una de las "Tres direcciones" | Etapa 3             |
+| Qué saca Simplificado                                                        | Final de la etapa 4 |
+| Si cada curso es un evento o un grupo dentro de la fecha                     | Etapa 5             |
+| El mail al sumarse al curso: el diseño lo promete, pero no lo pide           | Etapa 5             |
 
-### Módulos: borrador para corregir
+### Módulos
 
-Con el criterio de "nada de más", estos quedan en duda. La tabla no se tocó:
+Decidido:
 
-- **Mesa de Trabajo** en Expo y Fiestas: es una herramienta de marketing aparte del trabajo diario.
-- **Carpetas** en Fiestas: sólo si se manejan muchos eventos a la vez.
-- **Base de datos** en Simplificado: está en Sí, y suma una pantalla a la edition más corta.
+- **Mesa de Trabajo** queda sólo en `todo`: es una herramienta aparte y todavía está en desarrollo.
+- **Simplificado** simplifica sobre todo la creación del evento; el resto no se achica tanto. Conserva
+  Base de datos.
+- **Base de datos** en Expo es para quien organiza la exposición, no para el expositor.
 
-| Módulo | Expo | Fiestas | Simplificado | Egresados |
-|---|---|---|---|---|
-| Venta de tickets | Sí | Sí | Sí | Sí |
-| Invitaciones | Sí | No | No | Sí |
-| Organizadores | Sí (expositores) | Sí (RRPP) | Sí (RRPP) | Sí (egresados) |
-| Equipos y jefes | Sí | Sí | No | Sí (representante) |
-| Agendar contactos | Sí | No | No | No |
-| Puerta | Sí | Sí | Sí | Sí |
-| Estadísticas | Sí | Sí | Sólo las del inicio | Sí |
-| Base de datos | Sí | Sí | Si | Sí |
-| Mesa de Trabajo | Sí | Sí | No | No |
-| Sorteos | No | Sí | No | No |
-| Carpetas | No | Sí | No | No |
+Falta ver cómo entran las **carpetas** en Fiestas.
+
+| Módulo            | Expo                 | Fiestas   | Simplificado        | Egresados          |
+| ----------------- | -------------------- | --------- | ------------------- | ------------------ |
+| Venta de tickets  | Sí                   | Sí        | Sí                  | Sí                 |
+| Invitaciones      | Sí                   | No        | No                  | Sí                 |
+| Organizadores     | Sí (expositores)     | Sí (RRPP) | Sí (RRPP)           | Sí (egresados)     |
+| Equipos y jefes   | Sí                   | Sí        | No                  | Sí (representante) |
+| Agendar contactos | Sí                   | No        | No                  | No                 |
+| Puerta            | Sí                   | Sí        | Sí                  | Sí                 |
+| Estadísticas      | Sí                   | Sí        | Sólo las del inicio | Sí                 |
+| Base de datos     | Sí (no el expositor) | Sí        | Sí                  | Sí                 |
+| Mesa de Trabajo   | No                   | No        | No                  | No                 |
+| Sorteos           | No                   | Sí        | No                  | No                 |
+| Carpetas          | No                   | A definir | No                  | No                 |

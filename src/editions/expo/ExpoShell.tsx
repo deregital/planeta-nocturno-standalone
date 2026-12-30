@@ -1,42 +1,20 @@
 'use client';
 
-import { BookUser, LogOut, QrCode, ScanLine, Send } from 'lucide-react';
-import { type Route } from 'next';
+import { QrCode } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 
-import { useNavRoutes } from '@/components/admin/SideBar';
 import { useInstance } from '@/components/instance/InstanceProvider';
-import {
-  Sheet,
-  SheetContent,
-  SheetTitle,
-  SheetTrigger,
-} from '@/components/ui/sheet';
 import { closeMyQr, openMyQr, useMyQrOpen } from '@/editions/expo/my-qr-url';
+import { MAIN_TABS, PROFILE_TAB } from '@/editions/expo/tabs';
 import { type EditionShellProps } from '@/editions/shells';
 import { usePostHogIdentify } from '@/hooks/usePostHogIdentify';
-import { useSignOut } from '@/hooks/useSignOut';
 import { cn } from '@/lib/utils';
 
 const loadMyQr = () => import('@/editions/expo/MyQrScreen');
 const MyQrScreen = dynamic(loadMyQr);
-
-const TABS = [
-  {
-    href: '/organization/contacts' as Route,
-    label: 'Contactos',
-    icon: BookUser,
-  },
-  {
-    href: '/organization/contacts/scan' as Route,
-    label: 'Escanear',
-    icon: ScanLine,
-  },
-  { href: '/organization' as Route, label: 'Invitar', icon: Send },
-];
 
 const TAB_CLASS =
   'flex min-w-0 cursor-pointer flex-col items-center justify-center gap-1 text-[13px] leading-4 md:h-10 md:flex-row md:gap-2 md:rounded-lg md:px-3 md:text-[15px]';
@@ -51,20 +29,12 @@ function isCurrent(href: string, pathname: string) {
   );
 }
 
-function initials(fullName: string) {
-  const words = fullName.trim().split(/\s+/).filter(Boolean);
-  return [words[0], words.length > 1 ? words.at(-1) : undefined]
-    .map((word) => word?.[0]?.toUpperCase() ?? '')
-    .join('');
-}
-
 /** Armazón de Expo: abajo en el celular, arriba en la computadora. */
 export default function ExpoShell({
   auth,
   contactCard,
   children,
 }: EditionShellProps) {
-  const pathname = usePathname();
   const { name } = useInstance();
   const qrOpen = useMyQrOpen();
 
@@ -93,32 +63,12 @@ export default function ExpoShell({
         </Link>
         <nav
           aria-label='Principal'
-          // eslint-disable-next-line mobile/no-overflowing-classes -- cuatro ítems fijos y cortos: 90px cada uno a 360px
-          className='fixed inset-x-0 bottom-0 z-30 grid h-[calc(4rem+env(safe-area-inset-bottom))] grid-cols-4 border-t border-neutral-900/10 bg-white pb-[env(safe-area-inset-bottom)] md:static md:flex md:h-auto md:gap-1 md:border-0 md:bg-transparent md:pb-0'
+          // eslint-disable-next-line mobile/no-overflowing-classes -- cinco ítems fijos y cortos: 72px cada uno a 360px
+          className='fixed inset-x-0 bottom-0 z-30 grid h-[calc(4rem+env(safe-area-inset-bottom))] grid-cols-5 border-t border-neutral-900/10 bg-white pb-[env(safe-area-inset-bottom)] md:static md:flex md:h-auto md:gap-1 md:border-0 md:bg-transparent md:pb-0'
         >
-          {TABS.map(({ href, label, icon: Icon }) => {
-            const active = !qrOpen && isCurrent(href, pathname);
-            return (
-              <Link
-                key={href}
-                href={href}
-                onClick={(event) => {
-                  // Volver del QR a la misma pantalla no necesita al servidor.
-                  if (!qrOpen || href !== pathname) return;
-                  event.preventDefault();
-                  closeMyQr(pathname);
-                }}
-                aria-current={active ? 'page' : undefined}
-                className={cn(
-                  TAB_CLASS,
-                  active ? ACTIVE_CLASS : 'text-neutral-600',
-                )}
-              >
-                <Icon className='size-5' strokeWidth={1.5} />
-                {label}
-              </Link>
-            );
-          })}
+          {MAIN_TABS.map((tab) => (
+            <TabLink key={tab.href} tab={tab} qrOpen={qrOpen} />
+          ))}
           <button
             type='button'
             aria-current={qrOpen ? 'page' : undefined}
@@ -131,8 +81,8 @@ export default function ExpoShell({
             <QrCode className='size-5' strokeWidth={1.5} />
             Mi QR
           </button>
+          <TabLink tab={PROFILE_TAB} qrOpen={qrOpen} />
         </nav>
-        <AccountMenu auth={auth} pathname={pathname} />
       </header>
 
       <main className='min-w-0 flex-1 overflow-x-clip pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0'>
@@ -143,56 +93,29 @@ export default function ExpoShell({
   );
 }
 
-/** Todo lo que no está en la barra: el resto de sus secciones y salir. */
-function AccountMenu({
-  auth,
-  pathname,
+function TabLink({
+  tab: { href, label, icon: Icon },
+  qrOpen,
 }: {
-  auth: EditionShellProps['auth'];
-  pathname: string;
+  tab: (typeof MAIN_TABS)[number];
+  qrOpen: boolean;
 }) {
-  const [open, setOpen] = useState(false);
-  const routes = useNavRoutes();
-  const { signingOut, handleSignOut } = useSignOut();
-  useEffect(() => setOpen(false), [pathname]);
-
-  const inBar = new Set<string>(TABS.map((tab) => tab.href));
-  const others = routes.filter((route) => !inBar.has(route.href));
-
+  const pathname = usePathname();
+  const active = !qrOpen && isCurrent(href, pathname);
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
-      <SheetTrigger
-        aria-label='Tu cuenta'
-        className='flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full border border-neutral-900/10 bg-button/10 text-[13px] font-medium text-button'
-      >
-        {initials(auth.user.fullName)}
-      </SheetTrigger>
-      <SheetContent side='right' className='gap-0 bg-white'>
-        <SheetTitle className='p-4 pr-14 break-words'>
-          {auth.user.fullName}
-        </SheetTitle>
-        <nav aria-label='Tu cuenta' className='flex flex-col'>
-          {others.map((route) => (
-            <Link
-              key={route.href}
-              href={route.href}
-              className='flex min-h-12 items-center gap-3 px-4 text-[15px] text-neutral-900 hover:bg-neutral-100'
-            >
-              {route.icon}
-              {route.title}
-            </Link>
-          ))}
-          <button
-            type='button'
-            disabled={signingOut}
-            onClick={() => void handleSignOut()}
-            className='flex min-h-12 cursor-pointer items-center gap-3 px-4 text-[15px] text-neutral-900 hover:bg-neutral-100 disabled:opacity-50'
-          >
-            <LogOut />
-            Cerrar sesión
-          </button>
-        </nav>
-      </SheetContent>
-    </Sheet>
+    <Link
+      href={href}
+      onClick={(event) => {
+        // Volver del QR a la misma pantalla no necesita al servidor.
+        if (!qrOpen || href !== pathname) return;
+        event.preventDefault();
+        closeMyQr(pathname);
+      }}
+      aria-current={active ? 'page' : undefined}
+      className={cn(TAB_CLASS, active ? ACTIVE_CLASS : 'text-neutral-600')}
+    >
+      <Icon className='size-5' strokeWidth={1.5} />
+      {label}
+    </Link>
   );
 }

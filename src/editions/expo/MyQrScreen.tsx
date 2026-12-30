@@ -63,7 +63,7 @@ export default function MyQrScreen({ card }: { card: ContactCardData }) {
       )}
       {/* Sin precarga: esta pantalla se abre muchas veces sin señal. */}
       <Link
-        href={'/profile' as Route}
+        href={'/profile?editar' as Route}
         prefetch={false}
         className={SECONDARY_BUTTON_CLASS}
       >

@@ -2,7 +2,7 @@ import { notFound } from 'next/navigation';
 
 import Client from '@/app/(backoffice)/admin/database/[dni]/client';
 import { hasPermission } from '@/lib/rbac/permissions';
-import { requirePagePermission } from '@/server/rbac/guards';
+import { requireDatabasePage } from '@/server/rbac/database-access';
 import { emittedTicketSchema } from '@/server/schemas/emitted-tickets';
 import { trpc } from '@/server/trpc/server';
 
@@ -11,7 +11,7 @@ export default async function Page({
 }: {
   params: Promise<{ dni: string }>;
 }) {
-  const access = await requirePagePermission('database:read');
+  const access = await requireDatabasePage();
   const { dni } = await params;
 
   const res = emittedTicketSchema.shape.dni.safeParse(dni);

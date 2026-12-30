@@ -63,7 +63,7 @@ test('Expo: contactos con barra inferior, nota, QR y permisos', async ({
     await sinDesbordes(page, 'los contactos de Expo');
 
     const barra = page.getByRole('navigation', { name: 'Principal' });
-    for (const nombre of ['Contactos', 'Escanear', 'Invitar']) {
+    for (const nombre of ['Contactos', 'Escanear', 'Invitar', 'Perfil']) {
       await expect(barra.getByRole('link', { name: nombre })).toBeVisible();
     }
 
@@ -99,6 +99,37 @@ test('Expo: contactos con barra inferior, nota, QR y permisos', async ({
     await expect(page.getByLabel('Buscar por nombre')).toBeVisible();
     await page.context().setOffline(false);
 
+    // Perfil: sus datos, sin Base de datos ni otro menú, y se sale desde ahí.
+    await barra.getByRole('link', { name: 'Perfil' }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Perfil', exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Base de Datos' })).toHaveCount(
+      0,
+    );
+    await expect(page.getByRole('button', { name: 'Tu cuenta' })).toHaveCount(
+      0,
+    );
+    await sinDesbordes(page, 'Perfil');
+    await barra.getByRole('button', { name: 'Mi QR' }).click();
+    await page.getByRole('link', { name: 'Editar mis datos' }).click();
+    await expect(page.getByLabel('DNI/Pasaporte')).toBeVisible();
+    await sinDesbordes(page, 'editar mis datos');
+    await page.getByRole('button', { name: 'Guardar' }).click();
+    await expect(
+      page.getByText('Perfil actualizado correctamente'),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Perfil', exact: true }),
+    ).toBeVisible();
+    for (const ruta of ['/admin/database', '/admin/database/12345678']) {
+      await page.goto(`${tenantUrl()}${ruta}`);
+      await expect(page).toHaveURL(/\/organization$/);
+    }
+    await barra.getByRole('link', { name: 'Perfil' }).click();
+    await page.getByRole('button', { name: 'Cerrar sesión' }).click();
+    await expect(page).toHaveURL(/\/login/);
+
     // Quien no agenda contactos no entra a la pantalla ni ve el armazón nuevo.
     const otra = await abrir('celular');
     await entrar(otra, 'orga1');
@@ -108,6 +139,9 @@ test('Expo: contactos con barra inferior, nota, QR y permisos', async ({
     await expect(
       otra.getByRole('main').getByText('Próximos Eventos'),
     ).toBeVisible();
+    // Tampoco Base de datos: también es expositor.
+    await otra.goto(`${tenantUrl()}/admin/database`);
+    await expect(otra).toHaveURL(/\/organization$/);
   } finally {
     await query('DELETE FROM "organizerContact" WHERE id = $1', [contacto.id]);
   }

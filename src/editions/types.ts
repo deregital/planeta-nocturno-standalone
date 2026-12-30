@@ -29,4 +29,6 @@ export type Edition = {
    * la barra y el menú de siempre.
    */
   ownShell: boolean;
+  /** Si un organizador ve "Base de datos" con las personas que trajo. */
+  organizerDatabase: boolean;
 };

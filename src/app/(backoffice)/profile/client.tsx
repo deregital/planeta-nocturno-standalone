@@ -1,14 +1,9 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
-import { useActionState, useEffect } from 'react';
-import { toast } from 'sonner';
-
-import { updateProfile } from '@/app/(backoffice)/profile/actions';
 import { UserForm, type UserData } from '@/components/admin/config/UserForm';
 import OrganizerLinks from '@/components/admin/organizer/OrganizerLinks';
-import { usePermissions } from '@/components/rbac/PermissionsProvider';
 import { Separator } from '@/components/ui/separator';
+import { useProfileForm } from '@/features/profile/useProfileForm';
 import { type UserLinkView } from '@/lib/links/user-links';
 
 export default function ProfileClient({
@@ -21,19 +16,7 @@ export default function ProfileClient({
     links: UserLinkView[];
   };
 }) {
-  const router = useRouter();
-  const { can, roleName } = usePermissions();
-
-  const [state, formAction, isPending] = useActionState(updateProfile, {
-    data: initialData,
-  });
-
-  useEffect(() => {
-    if (state.success) {
-      toast.success('Perfil actualizado correctamente');
-      router.refresh();
-    }
-  }, [state.success, router]);
+  const { formProps } = useProfileForm(initialData);
 
   return (
     <div className='flex flex-col gap-4 p-4'>
@@ -49,18 +32,7 @@ export default function ProfileClient({
         />
       </div>
       <div className='max-w-2xl mx-auto w-full'>
-        <UserForm
-          type='EDIT'
-          initialState={
-            state.data ? { ...state.data, role: initialData.role } : initialData
-          }
-          formAction={formAction}
-          isPending={isPending}
-          errors={state.errors}
-          lockedRole={initialData.role}
-          lockedRoleLabel={roleName ?? undefined}
-          readOnly={!can('profile:update')}
-        />
+        <UserForm {...formProps} />
       </div>
     </div>
   );

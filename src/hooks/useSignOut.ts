@@ -12,7 +12,10 @@ export function useSignOut() {
     setSigningOut(true);
     resetPostHogUser();
     try {
-      await signOut();
+      // Sin usar la URL que devuelve el servidor: fuera de Vercel es `localhost`.
+      // Al recargar sin sesión, el middleware lleva al ingreso.
+      await signOut({ redirect: false });
+      window.location.reload();
     } catch {
       setSigningOut(false);
     }

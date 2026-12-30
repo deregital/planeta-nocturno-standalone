@@ -10,7 +10,13 @@ import {
  * código pregunta por lo que la edition define, nunca por cuál es.
  */
 export const EDITIONS: Record<EditionId, Edition> = {
-  todo: { name: 'Todo', screensFolder: null, screens: [], ownShell: false },
+  todo: {
+    name: 'Todo',
+    screensFolder: null,
+    screens: [],
+    ownShell: false,
+    organizerDatabase: true,
+  },
   expo: {
     name: 'Expo',
     screensFolder: 'expo',
@@ -18,26 +24,31 @@ export const EDITIONS: Record<EditionId, Edition> = {
       '/organization',
       '/organization/contacts',
       '/organization/contacts/scan',
+      '/profile',
     ],
     ownShell: true,
+    organizerDatabase: false,
   },
   fiestas: {
     name: 'Fiestas',
     screensFolder: 'fiestas',
     screens: [],
     ownShell: false,
+    organizerDatabase: true,
   },
   simplificado: {
     name: 'Simplificado',
     screensFolder: 'fiestas',
     screens: [],
     ownShell: false,
+    organizerDatabase: true,
   },
   egresados: {
     name: 'Egresados',
     screensFolder: 'egresados',
     screens: [],
     ownShell: false,
+    organizerDatabase: true,
   },
 };
 
