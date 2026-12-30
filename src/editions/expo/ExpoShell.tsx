@@ -15,13 +15,14 @@ import {
   SheetTitle,
   SheetTrigger,
 } from '@/components/ui/sheet';
+import { closeMyQr, openMyQr, useMyQrOpen } from '@/editions/expo/my-qr-url';
 import { type EditionShellProps } from '@/editions/shells';
 import { usePostHogIdentify } from '@/hooks/usePostHogIdentify';
 import { useSignOut } from '@/hooks/useSignOut';
 import { cn } from '@/lib/utils';
 
-const loadMyQr = () => import('@/editions/expo/MyQrDialog');
-const MyQrDialog = dynamic(loadMyQr, { ssr: false });
+const loadMyQr = () => import('@/editions/expo/MyQrScreen');
+const MyQrScreen = dynamic(loadMyQr);
 
 const TABS = [
   {
@@ -40,6 +41,16 @@ const TABS = [
 const TAB_CLASS =
   'flex min-w-0 cursor-pointer flex-col items-center justify-center gap-1 text-[13px] leading-4 md:h-10 md:flex-row md:gap-2 md:rounded-lg md:px-3 md:text-[15px]';
 
+const ACTIVE_CLASS = 'font-medium text-button md:bg-button/10';
+
+/** El detalle de un evento se abre desde "Invitar". */
+function isCurrent(href: string, pathname: string) {
+  return (
+    pathname === href ||
+    (href === '/organization' && pathname.startsWith('/organization/event/'))
+  );
+}
+
 function initials(fullName: string) {
   const words = fullName.trim().split(/\s+/).filter(Boolean);
   return [words[0], words.length > 1 ? words.at(-1) : undefined]
@@ -55,7 +66,7 @@ export default function ExpoShell({
 }: EditionShellProps) {
   const pathname = usePathname();
   const { name } = useInstance();
-  const [qrOpen, setQrOpen] = useState(false);
+  const qrOpen = useMyQrOpen();
 
   usePostHogIdentify({
     id: auth.user.id,
@@ -86,17 +97,21 @@ export default function ExpoShell({
           className='fixed inset-x-0 bottom-0 z-30 grid h-[calc(4rem+env(safe-area-inset-bottom))] grid-cols-4 border-t border-neutral-900/10 bg-white pb-[env(safe-area-inset-bottom)] md:static md:flex md:h-auto md:gap-1 md:border-0 md:bg-transparent md:pb-0'
         >
           {TABS.map(({ href, label, icon: Icon }) => {
-            const active = pathname === href;
+            const active = !qrOpen && isCurrent(href, pathname);
             return (
               <Link
                 key={href}
                 href={href}
+                onClick={(event) => {
+                  // Volver del QR a la misma pantalla no necesita al servidor.
+                  if (!qrOpen || href !== pathname) return;
+                  event.preventDefault();
+                  closeMyQr(pathname);
+                }}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
                   TAB_CLASS,
-                  active
-                    ? 'font-medium text-button md:bg-button/10'
-                    : 'text-neutral-600',
+                  active ? ACTIVE_CLASS : 'text-neutral-600',
                 )}
               >
                 <Icon className='size-5' strokeWidth={1.5} />
@@ -106,8 +121,12 @@ export default function ExpoShell({
           })}
           <button
             type='button'
-            onClick={() => setQrOpen(true)}
-            className={cn(TAB_CLASS, 'text-neutral-600')}
+            aria-current={qrOpen ? 'page' : undefined}
+            onClick={() => !qrOpen && openMyQr()}
+            className={cn(
+              TAB_CLASS,
+              qrOpen ? ACTIVE_CLASS : 'text-neutral-600',
+            )}
           >
             <QrCode className='size-5' strokeWidth={1.5} />
             Mi QR
@@ -117,10 +136,9 @@ export default function ExpoShell({
       </header>
 
       <main className='min-w-0 flex-1 overflow-x-clip pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0'>
-        {children}
+        <div hidden={qrOpen}>{children}</div>
+        {qrOpen && <MyQrScreen card={contactCard} />}
       </main>
-
-      {qrOpen && <MyQrDialog card={contactCard} onOpenChange={setQrOpen} />}
     </div>
   );
 }

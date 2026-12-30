@@ -18,6 +18,12 @@ import {
 } from '@/components/ui/select';
 import { type Contact, whatsappUrl } from '@/features/contacts/contact-format';
 import {
+  CARD_CLASS,
+  ExpoPage,
+  ICON_BUTTON_CLASS,
+  SECONDARY_BUTTON_CLASS,
+} from '@/editions/expo/ui';
+import {
   ALL_EVENTS,
   NO_EVENT,
   useMyContacts,
@@ -71,18 +77,16 @@ export function ExpoContacts() {
   }
 
   return (
-    <div className='mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-4 px-4 py-6'>
-      <div className='flex flex-col gap-1'>
-        <h1 className='text-[28px] leading-[34px] font-medium'>Contactos</h1>
-        {contacts.length > 0 && (
-          <p className='text-[13px] text-neutral-600'>
-            {filtered.length === contacts.length
-              ? `${contacts.length} en total`
-              : `${filtered.length} de ${contacts.length}`}
-          </p>
-        )}
-      </div>
-
+    <ExpoPage
+      title='Contactos'
+      subtitle={
+        contacts.length === 0
+          ? undefined
+          : filtered.length === contacts.length
+            ? `${contacts.length} en total`
+            : `${filtered.length} de ${contacts.length}`
+      }
+    >
       <ContactsStatusBar outbox={outbox} online={online} />
 
       <div className='flex flex-col gap-2 sm:flex-row'>
@@ -105,7 +109,7 @@ export function ExpoContacts() {
             aria-label='Descargar Excel'
             disabled={exporting || filtered.length === 0}
             onClick={() => void exportContacts()}
-            className='flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-[10px] border border-neutral-900/15 bg-white text-neutral-600 disabled:opacity-50'
+            className={ICON_BUTTON_CLASS}
           >
             <Download className='size-[18px]' strokeWidth={1.5} />
           </button>
@@ -161,7 +165,7 @@ export function ExpoContacts() {
       ) : (
         <>
           {/* ph-mask: son datos personales, no van a los replays de PostHog. */}
-          <ul className='ph-mask overflow-hidden rounded-2xl border border-neutral-900/10 bg-white'>
+          <ul className={`${CARD_CLASS} ph-mask overflow-hidden`}>
             {filtered.slice(0, visible).map((contact) => (
               <ContactRow
                 key={contact.id}
@@ -174,7 +178,7 @@ export function ExpoContacts() {
             <button
               type='button'
               onClick={() => setVisible((count) => count + PAGE_SIZE)}
-              className='h-11 cursor-pointer rounded-[10px] border border-neutral-900/15 bg-white text-[15px] font-medium'
+              className={SECONDARY_BUTTON_CLASS}
             >
               Mostrar más
             </button>
@@ -192,12 +196,9 @@ export function ExpoContacts() {
           onDelete={deleteContact}
         />
       )}
-    </div>
+    </ExpoPage>
   );
 }
-
-const ACTION_CLASS =
-  'flex size-11 shrink-0 items-center justify-center rounded-[10px] border border-neutral-900/15 bg-white text-neutral-600 hover:bg-neutral-100';
 
 function ContactRow({
   contact,
@@ -227,7 +228,7 @@ function ContactRow({
           target='_blank'
           rel='noopener noreferrer'
           aria-label={`WhatsApp a ${contact.fullName}`}
-          className={ACTION_CLASS}
+          className={ICON_BUTTON_CLASS}
         >
           <WhatsApp color='currentColor' />
         </a>
@@ -236,7 +237,7 @@ function ContactRow({
         <a
           href={`mailto:${contact.mail}`}
           aria-label={`Mail a ${contact.fullName}`}
-          className={ACTION_CLASS}
+          className={ICON_BUTTON_CLASS}
         >
           <Mail className='size-[18px]' strokeWidth={1.5} />
         </a>

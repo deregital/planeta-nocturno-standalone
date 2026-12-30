@@ -14,7 +14,11 @@ export const EDITIONS: Record<EditionId, Edition> = {
   expo: {
     name: 'Expo',
     screensFolder: 'expo',
-    screens: ['/organization/contacts'],
+    screens: [
+      '/organization',
+      '/organization/contacts',
+      '/organization/contacts/scan',
+    ],
     ownShell: true,
   },
   fiestas: {

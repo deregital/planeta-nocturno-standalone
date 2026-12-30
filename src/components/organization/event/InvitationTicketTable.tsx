@@ -2,11 +2,11 @@
 
 import { type StrictColumnDef } from '@tanstack/react-table';
 import { EllipsisVertical } from 'lucide-react';
-import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { DataTable } from '@/components/common/DataTable';
+import { ShareCodeDrawer } from '@/components/organization/event/ShareCodeDrawer';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -24,25 +24,17 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { type RouterOutputs } from '@/server/routers/app';
-import { trpc } from '@/server/trpc/client';
-import { INVITE_CODE_QUERY_PARAM } from '@/server/utils/constants';
-
-type InvitationCode = RouterOutputs['organizer']['getMyCodes'][number];
-
-// Con el panel abierto, el jefe puede redistribuir y el código pasa a otra persona.
-const CODE_NOT_YOURS_MESSAGE =
-  'Este código ya no es tuyo (lo redistribuyeron o ya se usó). No lo compartas: actualizamos la lista.';
+import {
+  type InvitationCode,
+  inviteUrl,
+  useInvitationCodes,
+} from '@/features/invitations/useInvitationCodes';
 
 const MOBILE_PAGE_SIZE = 10;
 
 // El tema no define `primary`: sin esto la casilla tildada queda en blanco.
 const SELECT_CHECKBOX_CLASS =
   'border-accent/50 data-[state=checked]:border-button data-[state=checked]:bg-button data-[state=checked]:text-on-accent';
-
-function isNotFound(error: { data?: { code?: string } | null }) {
-  return error.data?.code === 'NOT_FOUND';
-}
 
 function CodeActions({
   code,
@@ -82,100 +74,6 @@ function CodeActions({
       </DropdownMenu>
     </div>
   );
-}
-
-function ShareDrawer({
-  code,
-  eventName,
-  eventSlug,
-  onClose,
-  onSaveName,
-  onShared,
-}: {
-  code: InvitationCode | null;
-  eventName: string;
-  eventSlug: string;
-  onClose: () => void;
-  onSaveName: (code: InvitationCode, name: string) => void;
-  onShared: (code: InvitationCode, copied: boolean) => void;
-}) {
-  const [name, setName] = useState('');
-  // `navigator` sólo existe en el navegador: se lee al abrir, no al renderizar en el servidor.
-  const [nativeShare, setNativeShare] = useState(false);
-
-  useEffect(() => {
-    setName(code?.sharedWith ?? '');
-    setNativeShare(typeof navigator.share === 'function');
-  }, [code]);
-
-  function close() {
-    if (code) onSaveName(code, name.trim());
-    onClose();
-  }
-
-  function send() {
-    if (!code) return;
-    onSaveName(code, name.trim());
-    const url = inviteUrl(eventSlug, code);
-    // El portapapeles y el menú de compartir exigen el toque: se llaman ya.
-    if (nativeShare) {
-      navigator
-        .share({ text: `Tu invitación para ${eventName}`, url })
-        .then(() => {
-          onShared(code, false);
-          onClose();
-        })
-        .catch((error: unknown) => {
-          if (error instanceof DOMException && error.name === 'AbortError') {
-            return;
-          }
-          toast.error('No se pudo compartir el enlace');
-        });
-      return;
-    }
-    navigator.clipboard
-      .writeText(url)
-      .then(() => {
-        onShared(code, true);
-        onClose();
-      })
-      .catch(() => toast.error('No se pudo copiar el enlace'));
-  }
-
-  return (
-    <Drawer open={code !== null} onOpenChange={(open) => !open && close()}>
-      <DrawerContent className='px-4 pb-6'>
-        <form
-          className='mx-auto flex w-full max-w-sm flex-col gap-4'
-          onSubmit={(event) => {
-            event.preventDefault();
-            send();
-          }}
-        >
-          <DrawerHeader className='px-0'>
-            <DrawerTitle>Código #{code?.shortId}</DrawerTitle>
-            <DrawerDescription>
-              Cada enlace sirve para una sola persona.
-            </DrawerDescription>
-          </DrawerHeader>
-          <Input
-            value={name}
-            maxLength={200}
-            placeholder='¿Para quién es? (opcional)'
-            aria-label='Para quién es'
-            onChange={(event) => setName(event.target.value)}
-          />
-          <Button type='submit'>
-            {nativeShare ? 'Compartir' : 'Copiar enlace'}
-          </Button>
-        </form>
-      </DrawerContent>
-    </Drawer>
-  );
-}
-
-function inviteUrl(eventSlug: string, code: InvitationCode) {
-  return `${window.location.origin}/event/${eventSlug}?${INVITE_CODE_QUERY_PARAM}=${code.code}`;
 }
 
 function BulkShareDrawer({
@@ -337,8 +235,8 @@ export function InvitationTicketTable({
   eventSlug: string;
   eventName: string;
 }) {
-  const router = useRouter();
-  const [codes, setCodes] = useState(initialCodes);
+  const { codes, pending, shared, setShared, saveName, shareMany } =
+    useInvitationCodes({ eventId, initialCodes });
   const [tab, setTab] = useState<'pending' | 'shared'>('pending');
   const [sharing, setSharing] = useState<InvitationCode | null>(null);
   const [bulkSharing, setBulkSharing] = useState<InvitationCode[] | null>(null);
@@ -346,104 +244,6 @@ export function InvitationTicketTable({
   // Hay organizadores con cientos de códigos: en el celular se pagina como en la tabla.
   const [mobilePage, setMobilePage] = useState(0);
 
-  useEffect(() => {
-    setCodes(initialCodes);
-  }, [initialCodes]);
-
-  function patch(code: string, values: Partial<InvitationCode>) {
-    setCodes((current) =>
-      current.map((c) => (c.code === code ? { ...c, ...values } : c)),
-    );
-  }
-
-  const setCodeShared = trpc.organizer.setCodeShared.useMutation({
-    onError: (error, variables) => {
-      patch(variables.code, { shared: !variables.shared });
-      if (isNotFound(error)) {
-        toast.error(CODE_NOT_YOURS_MESSAGE);
-        router.refresh();
-        return;
-      }
-      toast.error('No se pudo actualizar el estado de compartido');
-    },
-  });
-
-  const setCodeSharedWith = trpc.organizer.setCodeSharedWith.useMutation({
-    onError: () => toast.error('No se pudo guardar para quién es'),
-  });
-
-  function setShared(code: InvitationCode, shared: boolean, copied = false) {
-    patch(code.code, { shared });
-    // Aunque ya estuviera compartido: así se confirma que sigue siendo suyo.
-    setCodeShared.mutate(
-      { eventId, code: code.code, shared },
-      {
-        onSuccess: () => {
-          if (copied) toast.success('Enlace copiado');
-        },
-      },
-    );
-  }
-
-  function saveName(code: InvitationCode, name: string) {
-    const previous = code.sharedWith ?? '';
-    if (name === previous) return;
-    patch(code.code, { sharedWith: name || null });
-    setCodeSharedWith.mutate(
-      { eventId, code: code.code, sharedWith: name },
-      { onError: () => patch(code.code, { sharedWith: previous || null }) },
-    );
-  }
-
-  const setCodesShared = trpc.organizer.setCodesShared.useMutation();
-
-  function shareMany(
-    selectedCodes: InvitationCode[],
-    name: string,
-    copied: boolean,
-  ) {
-    const previous = new Map(selectedCodes.map((c) => [c.code, c]));
-    for (const c of selectedCodes) {
-      patch(c.code, { shared: true, ...(name ? { sharedWith: name } : {}) });
-    }
-    setSelected(new Set());
-    setCodesShared.mutate(
-      {
-        eventId,
-        codes: selectedCodes.map((c) => c.code),
-        sharedWith: name || undefined,
-      },
-      {
-        onSuccess: (updated) => {
-          const stillMine = new Set(updated.map((u) => u.code));
-          const lost = selectedCodes.filter((c) => !stillMine.has(c.code));
-          if (lost.length > 0) {
-            for (const c of lost) {
-              patch(c.code, { shared: false, sharedWith: c.sharedWith });
-            }
-            toast.error(
-              lost.length === 1
-                ? `El código #${lost[0].shortId} ya no es tuyo (lo redistribuyeron o ya se usó). No lo compartas: actualizamos la lista.`
-                : `Los códigos ${lost.map((c) => `#${c.shortId}`).join(', ')} ya no son tuyos (los redistribuyeron o ya se usaron). No los compartas: actualizamos la lista.`,
-            );
-            router.refresh();
-            return;
-          }
-          if (copied) toast.success('Enlaces copiados');
-        },
-        onError: () => {
-          for (const c of previous.values()) {
-            patch(c.code, { shared: c.shared, sharedWith: c.sharedWith });
-          }
-          toast.error('No se pudieron marcar como compartidos');
-        },
-      },
-    );
-  }
-
-  // Un código usado cuenta como compartido aunque no lo hayan marcado.
-  const pending = codes.filter((c) => !c.shared && c.usedBy === null);
-  const shared = codes.filter((c) => c.shared || c.usedBy !== null);
   // Lo tildado que dejó de estar pendiente (lo redistribuyeron, se compartió) no cuenta.
   const selectedCodes = pending.filter((c) => selected.has(c.code));
 
@@ -639,7 +439,7 @@ export function InvitationTicketTable({
         </div>
       )}
 
-      <ShareDrawer
+      <ShareCodeDrawer
         code={sharing}
         eventName={eventName}
         eventSlug={eventSlug}
@@ -655,7 +455,10 @@ export function InvitationTicketTable({
         eventName={eventName}
         eventSlug={eventSlug}
         onClose={() => setBulkSharing(null)}
-        onShared={shareMany}
+        onShared={(codes, name, copied) => {
+          setSelected(new Set());
+          shareMany(codes, name, copied);
+        }}
       />
     </div>
   );

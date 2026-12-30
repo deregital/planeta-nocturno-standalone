@@ -3,7 +3,7 @@
 Un solo sistema (datos, API, pagos, puerta, mails) con varias ediciones. Cada edition define sus
 módulos, palabras, menú, inicio y pantallas. Todas usan el mismo kit visual.
 
-Estado: etapa 1 y prueba de Contactos de Expo hechas, sin publicar. La etapa 2 espera la tabla de módulos.
+Estado: etapa 1 y rol expositor de Expo (Contactos, Escanear, Invitar, Mi QR) hechos, sin publicar. La etapa 2 espera la tabla de módulos.
 
 ## Decisiones
 
@@ -143,8 +143,21 @@ el resto del panel sigue con el armazón de siempre.
 - El armazón de cada edition se elige en `src/editions/shells.tsx` y se baja aparte. El de `todo`
   todavía lo bajan todos: falta separarlo.
 - Lo que se abre con un toque (Mi QR, detalle) se baja de antemano, para que ande sin señal.
-- Escanear e Invitar funcionan dentro del armazón nuevo, pero se nota que son del diseño anterior: las
-  pantallas de un mismo rol conviene rediseñarlas juntas.
+- Las pantallas de un mismo rol conviene rediseñarlas juntas: mezcladas con las anteriores se nota.
+
+Después se sumaron Escanear, Invitar y Mi QR, con la misma idea: la lógica se comparte
+(`useContactScanner`, `useInvitationCodes`, `useQrDataUrl`, `organizerEventUrl`) y sólo cambia el diseño.
+
+| Celular lento simulado, HTTP/2 | Actual | Expo |
+|---|---|---|
+| Invitar (antes Mis eventos): código que baja | 593 KB | 418 KB |
+| Invitar: responde al toque | 5,9 a 6,6 s | 4,6 s |
+| Escanear: código que baja | 507 KB | 500 KB |
+| Escanear: cámara andando | 5,8 s | 5,5 a 6,3 s |
+
+- Mi QR no es una ruta: se abre sobre la pantalla actual (`?mi-qr`) sin pedirle nada al servidor.
+- Falta porque la función no existe: equipo del expositor, dictar la nota, informe de cierre.
+- El detalle del evento (`/organization/event/[slug]`) sigue con el diseño anterior.
 
 ### Etapa 2: módulos, menú y palabras
 

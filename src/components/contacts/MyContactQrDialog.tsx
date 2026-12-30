@@ -2,8 +2,7 @@
 
 import { type Route } from 'next';
 import Link from 'next/link';
-import QRCode from 'qrcode';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import {
   Dialog,
@@ -13,6 +12,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
+import { useQrDataUrl } from '@/hooks/useQrDataUrl';
 import {
   buildVCard,
   type ContactCardData,
@@ -44,26 +44,7 @@ export function MyContactQrDialog({
 
 export function MyContactQr({ card }: { card: ContactCardData }) {
   const vcard = useMemo(() => buildVCard(card), [card]);
-  const [qr, setQr] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    QRCode.toDataURL(vcard, {
-      width: 360,
-      margin: 2,
-      errorCorrectionLevel: 'M',
-    })
-      .then((dataUrl) => {
-        if (!cancelled) setQr(dataUrl);
-      })
-      .catch(() => {
-        if (!cancelled) setFailed(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [vcard]);
+  const { qr, failed } = useQrDataUrl(vcard);
 
   const instagram = instagramUser(card.instagram);
   const missing = [

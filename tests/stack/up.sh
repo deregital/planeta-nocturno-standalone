@@ -153,7 +153,8 @@ build_stamp() {
   {
     git rev-parse HEAD
     echo "$changed"
-    [[ -n "$changed" ]] && echo "$changed" | tr '\n' '\0' | xargs -0 cksum 2>/dev/null
+    # Un archivo borrado figura como cambiado pero cksum no lo encuentra.
+    [[ -n "$changed" ]] && echo "$changed" | tr '\n' '\0' | xargs -0 cksum 2>/dev/null || true
     cksum "$ROOT/$NEXT_DIST_DIR/routes-manifest.json" 2>/dev/null
   } | cksum
 }

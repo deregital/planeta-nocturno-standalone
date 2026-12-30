@@ -18,6 +18,7 @@ import { InvitationTicketTableWrapper } from '@/components/organization/event/In
 import { MyGuests } from '@/components/organization/event/MyGuests';
 import { getChiefDistributableTicketPool } from '@/lib/chief-organizer-event';
 import { isNightTicket } from '@/lib/night-ticket-group';
+import { organizerEventUrl } from '@/lib/organizer-link';
 import { hasPermission, type TenantPermission } from '@/lib/rbac/permissions';
 import { auth } from '@/server/auth';
 import { getCurrentRequestContext } from '@/server/instance/resolve-request-context';
@@ -27,10 +28,7 @@ import {
   organizerScopeIds,
 } from '@/server/services/eventTicketSummary';
 import { trpc } from '@/server/trpc/server';
-import {
-  ORGANIZER_CODE_QUERY_PARAM,
-  ORGANIZER_TICKET_TYPE_NAME,
-} from '@/server/utils/constants';
+import { ORGANIZER_TICKET_TYPE_NAME } from '@/server/utils/constants';
 
 export default async function EventPage({
   params,
@@ -75,13 +73,12 @@ export default async function EventPage({
     )
     .map((tt) => tt.slug);
 
-  // Construir la URL con los ticket types
-  const ticketParam =
-    myTicketTypeSlugs.length > 0
-      ? `&ticket=${myTicketTypeSlugs.join(',')}`
-      : '';
-
-  const organizerEventUrl = `${origin}/event/${event.slug}?${ORGANIZER_CODE_QUERY_PARAM}=${myCode}${ticketParam}`;
+  const myEventUrl = organizerEventUrl({
+    origin,
+    eventSlug: event.slug,
+    code: myCode,
+    ticketTypeSlugs: myTicketTypeSlugs,
+  });
 
   // Quien lidera un equipo ve sus ventas y las de todo su equipo, esté o no
   // asignado cada organizador a este evento: la línea de entradas e ingresos,
@@ -159,10 +156,10 @@ export default async function EventPage({
             )}
             {showTraditionalLinks && (
               <>
-                <CopyUrl eventName={event.name} url={organizerEventUrl} />
+                <CopyUrl eventName={event.name} url={myEventUrl} />
                 <PrintEventQr
                   eventName={event.name}
-                  url={organizerEventUrl}
+                  url={myEventUrl}
                   showLabel={false}
                 />
               </>
