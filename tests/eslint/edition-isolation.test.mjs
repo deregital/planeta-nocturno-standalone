@@ -26,6 +26,11 @@ ruleTester.run('editions/no-cross-edition-import', editionIsolationRule, {
       code: `import { expo } from '@/editions/expo/definition'; import { fiestas } from '@/editions/fiestas/definition';`,
     },
     {
+      name: 'los armazones conocen a todas',
+      filename: 'src/editions/shells.tsx',
+      code: `const Shell = dynamic(() => import('@/editions/expo/ExpoShell'));`,
+    },
+    {
       name: 'una carpeta con nombre parecido no es una edition',
       filename: 'src/components/header/Header.tsx',
       code: `import { x } from '@/components/fiestas/x'; import y from 'ed/expo/y';`,

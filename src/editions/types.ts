@@ -24,4 +24,9 @@ export type Edition = {
    * (`/organization/contacts`, `/event/[slug]`). El resto usa la de siempre.
    */
   screens: readonly string[];
+  /**
+   * Si tiene armazón propio en el panel (`src/editions/shells.tsx`). Si no, usa
+   * la barra y el menú de siempre.
+   */
+  ownShell: boolean;
 };

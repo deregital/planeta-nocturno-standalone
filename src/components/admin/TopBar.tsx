@@ -2,7 +2,6 @@
 import { Loader2, LogOut } from 'lucide-react';
 import { type Route } from 'next';
 import { type Session } from 'next-auth';
-import { signOut } from 'next-auth/react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -18,10 +17,8 @@ import {
   SheetTitle,
   SheetTrigger,
 } from '@/components/ui/sheet';
-import {
-  resetPostHogUser,
-  usePostHogIdentify,
-} from '@/hooks/usePostHogIdentify';
+import { usePostHogIdentify } from '@/hooks/usePostHogIdentify';
+import { useSignOut } from '@/hooks/useSignOut';
 import { usePermissions } from '@/components/rbac/PermissionsProvider';
 import { roleTranslation } from '@/lib/translations';
 import { trpc } from '@/server/trpc/client';
@@ -58,16 +55,7 @@ export default function TopBar({
       : null,
   );
 
-  const [signingOut, setSigningOut] = useState(false);
-  const handleSignOut = async () => {
-    setSigningOut(true);
-    resetPostHogUser();
-    try {
-      await signOut();
-    } catch {
-      setSigningOut(false);
-    }
-  };
+  const { signingOut, handleSignOut } = useSignOut();
 
   return (
     <div className='w-full h-16 flex items-center justify-between gap-4 px-4 md:px-8 bg-accent-dark'>

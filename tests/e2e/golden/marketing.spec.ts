@@ -83,8 +83,10 @@ test('de la base de clientes a la mesa de trabajo, y seguimiento desde el celula
     .getByRole('article')
     .filter({ hasText: persona.fullName });
   await expect(async () => {
-    await celular.getByLabel('Buscar contactos').fill('');
-    await celular.getByLabel('Buscar contactos').fill(persona.dni);
+    await celular.getByRole('textbox', { name: 'Buscar contactos' }).fill('');
+    await celular
+      .getByRole('textbox', { name: 'Buscar contactos' })
+      .fill(persona.dni);
     await expect(tarjeta).toHaveCount(1, { timeout: 3_000 });
   }).toPass({ timeout: 30_000 });
   await expect(tarjeta).toContainText('Sale del evento en curso');
@@ -108,7 +110,9 @@ test('de la base de clientes a la mesa de trabajo, y seguimiento desde el celula
   await expect(whatsapp).toHaveAttribute('href', conMensaje);
   await celular.reload();
   await expect(whatsapp.first()).toHaveAttribute('href', conMensaje);
-  await celular.getByLabel('Buscar contactos').fill(persona.dni);
+  await celular
+    .getByRole('textbox', { name: 'Buscar contactos' })
+    .fill(persona.dni);
   await expect(tarjeta).toHaveCount(1);
 
   // Se arrastra a otra etapa: sale de ésta y aparece en la otra. Y se puede volver.

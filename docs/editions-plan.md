@@ -3,7 +3,7 @@
 Un solo sistema (datos, API, pagos, puerta, mails) con varias ediciones. Cada edition define sus
 módulos, palabras, menú, inicio y pantallas. Todas usan el mismo kit visual.
 
-Estado: etapa 1 hecha, sin publicar. La etapa 2 espera la tabla de módulos.
+Estado: etapa 1 y prueba de Contactos de Expo hechas, sin publicar. La etapa 2 espera la tabla de módulos.
 
 ## Decisiones
 
@@ -127,6 +127,24 @@ middleware, 404 de `/ed`, regla de ESLint.
 
 **Listo cuando:** todas las plataformas están en `todo` y se ven y funcionan igual. Pruebas de
 resolución de instancia, middleware en los dos modos, y `npm run test:pr`.
+
+### Prueba: Contactos de Expo
+
+Una pantalla real antes de tocar permisos. Sólo la ve quien agenda contactos en una plataforma `expo`;
+el resto del panel sigue con el armazón de siempre.
+
+| Celular lento simulado, 200 contactos | Actual | Expo |
+|---|---|---|
+| Código que baja | 609 KB | 415 KB |
+| Primer contacto visible (HTTP/2) | 5,7 s | 4,6 s |
+
+- `todo` baja 1 KB más y tarda unos 0,15 s más en Contactos (dentro de la variación entre corridas).
+- Se separó la lógica de contactos (`src/features/contacts`) y las dos pantallas la comparten.
+- El armazón de cada edition se elige en `src/editions/shells.tsx` y se baja aparte. El de `todo`
+  todavía lo bajan todos: falta separarlo.
+- Lo que se abre con un toque (Mi QR, detalle) se baja de antemano, para que ande sin señal.
+- Escanear e Invitar funcionan dentro del armazón nuevo, pero se nota que son del diseño anterior: las
+  pantallas de un mismo rol conviene rediseñarlas juntas.
 
 ### Etapa 2: módulos, menú y palabras
 

@@ -25,7 +25,8 @@ export default function TenantEditionField({
         required
       />
       <p className='text-xs text-gray-500'>
-        El tipo de plataforma. Por ahora todas se ven igual.
+        El tipo de plataforma. Por ahora sólo Expo cambia algo: los contactos de
+        quien organiza.
       </p>
     </div>
   );

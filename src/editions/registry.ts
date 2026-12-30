@@ -10,15 +10,31 @@ import {
  * código pregunta por lo que la edition define, nunca por cuál es.
  */
 export const EDITIONS: Record<EditionId, Edition> = {
-  todo: { name: 'Todo', screensFolder: null, screens: [] },
-  expo: { name: 'Expo', screensFolder: 'expo', screens: [] },
-  fiestas: { name: 'Fiestas', screensFolder: 'fiestas', screens: [] },
+  todo: { name: 'Todo', screensFolder: null, screens: [], ownShell: false },
+  expo: {
+    name: 'Expo',
+    screensFolder: 'expo',
+    screens: ['/organization/contacts'],
+    ownShell: true,
+  },
+  fiestas: {
+    name: 'Fiestas',
+    screensFolder: 'fiestas',
+    screens: [],
+    ownShell: false,
+  },
   simplificado: {
     name: 'Simplificado',
     screensFolder: 'fiestas',
     screens: [],
+    ownShell: false,
   },
-  egresados: { name: 'Egresados', screensFolder: 'egresados', screens: [] },
+  egresados: {
+    name: 'Egresados',
+    screensFolder: 'egresados',
+    screens: [],
+    ownShell: false,
+  },
 };
 
 /** Un valor vacío o desconocido se lee como la edition por defecto. */

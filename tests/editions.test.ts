@@ -14,6 +14,7 @@ const PRUEBA: Edition = {
   name: 'Prueba',
   screensFolder: 'expo',
   screens: ['/', '/organization/contacts', '/event/[slug]'],
+  ownShell: false,
 };
 
 test('un valor vacío o desconocido se lee como `todo`', () => {
@@ -26,6 +27,7 @@ test('un valor vacío o desconocido se lee como `todo`', () => {
 test('`todo` no reemplaza ninguna pantalla', () => {
   assert.equal(EDITIONS.todo.screensFolder, null);
   assert.deepEqual(EDITIONS.todo.screens, []);
+  assert.equal(EDITIONS.todo.ownShell, false);
 });
 
 test('sólo cambian las pantallas declaradas', () => {

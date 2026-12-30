@@ -13,7 +13,7 @@ const OWNED_PATH = new RegExp(
   `(?:^|/)(?:editions|app/(?:[^/]+/)*ed)/(${folders})(?:/|$)`,
 );
 // Los únicos archivos compartidos que conocen a cada edition.
-const REGISTRY = /(?:^|\/)src\/editions\/registry\.ts$/;
+const REGISTRY = /(?:^|\/)src\/editions\/(?:registry\.ts|shells\.tsx)$/;
 
 function editionOf(path) {
   return OWNED_PATH.exec(path)?.[1] ?? null;

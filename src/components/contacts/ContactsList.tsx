@@ -1,7 +1,6 @@
 'use client';
 
 import { type StrictColumnDef } from '@tanstack/react-table';
-import { format as formatPhoneNumber } from 'libphonenumber-js';
 import {
   ArrowDown,
   ArrowUp,
@@ -11,31 +10,19 @@ import {
   ScanLine,
   Trash2,
 } from 'lucide-react';
-import { useSession } from 'next-auth/react';
 import { type Route } from 'next';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { toast } from 'sonner';
 
-import { formatScanDate } from '@/components/contacts/ContactScanCard';
+import {
+  DeleteContactDialog,
+  EditNoteDialog,
+} from '@/components/contacts/ContactDialogs';
 import { ContactsStatusBar } from '@/components/contacts/ContactsStatusBar';
 import { MyContactQrDialog } from '@/components/contacts/MyContactQrDialog';
-import {
-  isNetworkError,
-  useContactOutbox,
-  withTimeout,
-} from '@/components/contacts/useContactOutbox';
+import { isNetworkError } from '@/components/contacts/useContactOutbox';
 import { DataTable } from '@/components/common/DataTable';
-import { useNetwork } from '@/components/event/individual/scan/useNetwork';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -44,49 +31,23 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Textarea } from '@/components/ui/textarea';
-import { CONTACT_NOTE_MAX_LENGTH } from '@/lib/contacts/contact-scan';
+import {
+  CONTACT_EXPORT,
+  displayPhone,
+  formatScanDate,
+} from '@/features/contacts/contact-details';
+import {
+  type Contact,
+  instagramHandle,
+  SOURCE_LABEL,
+  whatsappUrl,
+} from '@/features/contacts/contact-format';
+import {
+  ALL_EVENTS,
+  NO_EVENT,
+  useMyContacts,
+} from '@/features/contacts/useMyContacts';
 import { type ContactCardData } from '@/lib/contacts/vcard';
-import { type RouterOutputs } from '@/server/routers/app';
-import { trpc } from '@/server/trpc/client';
-
-type Contact = RouterOutputs['contacts']['list'][number];
-
-const ALL_EVENTS = 'ALL';
-/** Filtro de los agendados con un QR de contacto. */
-const NO_EVENT = 'NONE';
-
-function normalize(text: string) {
-  return text
-    .normalize('NFD')
-    .replace(/\p{Diacritic}/gu, '')
-    .toLowerCase()
-    .trim();
-}
-
-function displayPhone(phone: string | null) {
-  if (!phone) return '';
-  try {
-    return formatPhoneNumber(phone, 'INTERNATIONAL') || phone;
-  } catch {
-    return phone;
-  }
-}
-
-function whatsappUrl(phone: string | null) {
-  const digits = (phone ?? '').replace(/\D/g, '');
-  return digits ? `https://wa.me/${digits}` : null;
-}
-
-function instagramHandle(instagram: string | null) {
-  const handle = (instagram ?? '').trim().replace(/^@/, '');
-  return handle || null;
-}
-
-const SOURCE_LABEL: Record<Contact['source'], string> = {
-  ticket: 'Ticket',
-  card: 'QR de contacto',
-};
 
 /** Encabezado que ordena, igual que en las otras tablas del sistema. */
 function SortableHeader({
@@ -114,6 +75,14 @@ function SortableHeader({
   );
 }
 
+function exportMeta(column: keyof typeof CONTACT_EXPORT) {
+  const { header, value } = CONTACT_EXPORT[column];
+  return {
+    exportValue: (row: { original: Contact }) => value(row.original),
+    exportHeader: header,
+  };
+}
+
 /** Columna de acciones: no va al Excel. */
 const ACTIONS_COLUMN_ID = 'actions';
 const EXPORT_EXCLUDED = [ACTIONS_COLUMN_ID];
@@ -129,10 +98,7 @@ function contactColumns(
       cell: ({ row }) => (
         <p className='p-2 text-sm font-medium'>{row.original.fullName}</p>
       ),
-      meta: {
-        exportValue: (row) => row.original.fullName,
-        exportHeader: 'Nombre',
-      },
+      meta: exportMeta('fullName'),
     },
     {
       accessorKey: 'note',
@@ -155,10 +121,7 @@ function contactColumns(
           </Button>
         </div>
       ),
-      meta: {
-        exportValue: (row) => row.original.note ?? '',
-        exportHeader: 'Nota',
-      },
+      meta: exportMeta('note'),
       enableSorting: false,
     },
     {
@@ -167,11 +130,7 @@ function contactColumns(
       cell: ({ row }) => (
         <p className='p-2 text-sm'>{row.original.age ?? '-'}</p>
       ),
-      meta: {
-        exportValue: (row) =>
-          row.original.age === null ? '' : String(row.original.age),
-        exportHeader: 'Edad',
-      },
+      meta: exportMeta('age'),
     },
     {
       accessorKey: 'phoneNumber',
@@ -190,10 +149,7 @@ function contactColumns(
           </a>
         );
       },
-      meta: {
-        exportValue: (row) => displayPhone(row.original.phoneNumber),
-        exportHeader: 'Teléfono',
-      },
+      meta: exportMeta('phoneNumber'),
       enableSorting: false,
     },
     {
@@ -210,10 +166,7 @@ function contactColumns(
         ) : (
           <p className='p-2 text-sm'>-</p>
         ),
-      meta: {
-        exportValue: (row) => row.original.mail ?? '',
-        exportHeader: 'Mail',
-      },
+      meta: exportMeta('mail'),
     },
     {
       accessorKey: 'instagram',
@@ -232,10 +185,7 @@ function contactColumns(
           </a>
         );
       },
-      meta: {
-        exportValue: (row) => instagramHandle(row.original.instagram) ?? '',
-        exportHeader: 'Instagram',
-      },
+      meta: exportMeta('instagram'),
       enableSorting: false,
     },
     {
@@ -244,10 +194,7 @@ function contactColumns(
       cell: ({ row }) => (
         <p className='p-2 text-sm'>{row.original.eventName ?? '-'}</p>
       ),
-      meta: {
-        exportValue: (row) => row.original.eventName ?? '',
-        exportHeader: 'Evento',
-      },
+      meta: exportMeta('eventName'),
     },
     {
       accessorKey: 'source',
@@ -255,10 +202,7 @@ function contactColumns(
       cell: ({ row }) => (
         <p className='p-2 text-sm'>{SOURCE_LABEL[row.original.source]}</p>
       ),
-      meta: {
-        exportValue: (row) => SOURCE_LABEL[row.original.source],
-        exportHeader: 'Origen',
-      },
+      meta: exportMeta('source'),
       enableSorting: false,
     },
     {
@@ -269,10 +213,7 @@ function contactColumns(
       cell: ({ row }) => (
         <p className='p-2 text-sm'>{formatScanDate(row.original.scannedAt)}</p>
       ),
-      meta: {
-        exportValue: (row) => formatScanDate(row.original.scannedAt),
-        exportHeader: 'Escaneado',
-      },
+      meta: exportMeta('scannedAt'),
       sortingFn: (a, b) =>
         Date.parse(a.original.scannedAt) - Date.parse(b.original.scannedAt),
     },
@@ -303,96 +244,24 @@ function contactColumns(
  * nuevo primero, incluidos los de eventos que ya terminaron.
  */
 export function ContactsList({ myCard }: { myCard: ContactCardData }) {
-  const { data: session } = useSession();
-  const utils = trpc.useUtils();
-  const { online } = useNetwork();
-  const listQuery = trpc.contacts.list.useQuery(undefined, {
-    refetchOnWindowFocus: false,
-  });
-  // Al abrir con red se suben los escaneos que quedaron sin señal.
-  const outbox = useContactOutbox(session?.user?.id ?? null, {
-    onSynced: () => void utils.contacts.list.invalidate(),
-  });
-
-  const [eventId, setEventId] = useState(ALL_EVENTS);
-  const [search, setSearch] = useState('');
+  const {
+    listQuery,
+    outbox,
+    online,
+    contacts,
+    filtered,
+    events,
+    hasCardContacts,
+    eventId,
+    setEventId,
+    search,
+    setSearch,
+    deleteContact,
+    saveNote,
+  } = useMyContacts();
   const [editing, setEditing] = useState<Contact | null>(null);
-  const contacts = useMemo(() => listQuery.data ?? [], [listQuery.data]);
-
-  const events = useMemo(() => {
-    const byId = new Map<string, string>();
-    for (const contact of contacts) {
-      if (contact.eventId) byId.set(contact.eventId, contact.eventName ?? '');
-    }
-    return [...byId].map(([id, name]) => ({ id, name }));
-  }, [contacts]);
-  const hasCardContacts = contacts.some((contact) => !contact.eventId);
-
-  const filtered = useMemo(() => {
-    const query = normalize(search);
-    return contacts.filter(
-      (contact) =>
-        (eventId === ALL_EVENTS ||
-          (eventId === NO_EVENT
-            ? !contact.eventId
-            : contact.eventId === eventId)) &&
-        (!query || normalize(contact.fullName).includes(query)),
-    );
-  }, [contacts, eventId, search]);
-
   const [deleting, setDeleting] = useState<Contact | null>(null);
   const columns = useMemo(() => contactColumns(setEditing, setDeleting), []);
-
-  async function deleteContact(contact: Contact) {
-    try {
-      await withTimeout((signal) =>
-        utils.client.contacts.delete.mutate({ id: contact.id }, { signal }),
-      );
-    } catch (error) {
-      toast.error(
-        isNetworkError(error)
-          ? 'Necesitás señal para borrar un contacto.'
-          : error instanceof Error
-            ? error.message
-            : 'No se pudo borrar',
-      );
-      throw error;
-    }
-    utils.contacts.list.setData(undefined, (prev) =>
-      prev?.filter((item) => item.id !== contact.id),
-    );
-    toast.success(`${contact.fullName} ya no está en tus contactos`);
-  }
-
-  async function saveNote(contact: Contact, note: string) {
-    const normalized = note.trim() === '' ? null : note.trim();
-    const applyLocally = () =>
-      utils.contacts.list.setData(undefined, (prev) =>
-        prev?.map((item) =>
-          item.id === contact.id ? { ...item, note: normalized } : item,
-        ),
-      );
-    try {
-      await withTimeout((signal) =>
-        utils.client.contacts.updateNote.mutate(
-          { id: contact.id, note: normalized },
-          { signal },
-        ),
-      );
-      applyLocally();
-      toast.success('Nota guardada');
-    } catch (error) {
-      if (!isNetworkError(error)) {
-        toast.error(
-          error instanceof Error ? error.message : 'No se pudo guardar',
-        );
-        throw error;
-      }
-      await outbox.enqueueNote(contact.id, normalized);
-      applyLocally();
-      toast.success('Nota guardada en el celular: se sube cuando vuelva');
-    }
-  }
 
   const filtering = search !== '' || eventId !== ALL_EVENTS;
 
@@ -520,139 +389,5 @@ export function ContactsList({ myCard }: { myCard: ContactCardData }) {
         onSave={saveNote}
       />
     </div>
-  );
-}
-
-function DeleteContactDialog({
-  contact,
-  onClose,
-  onConfirm,
-}: {
-  contact: Contact | null;
-  onClose: () => void;
-  onConfirm: (contact: Contact) => Promise<void>;
-}) {
-  const [deleting, setDeleting] = useState(false);
-
-  return (
-    <Dialog open={!!contact} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className='sm:max-w-md'>
-        {contact && (
-          <div className='flex min-w-0 flex-col gap-4'>
-            <DialogHeader>
-              <DialogTitle className='break-words'>
-                ¿Borrar a {contact.fullName} de tus contactos?
-              </DialogTitle>
-              <DialogDescription>
-                Se borra también tu nota. El ticket no cambia: puede entrar
-                igual, y si lo volvés a escanear se agenda de nuevo.
-              </DialogDescription>
-            </DialogHeader>
-            <DialogFooter className='flex-wrap gap-2'>
-              <Button type='button' variant='ghost' onClick={onClose}>
-                Cancelar
-              </Button>
-              <Button
-                type='button'
-                variant='destructive'
-                loading={deleting}
-                onClick={async () => {
-                  setDeleting(true);
-                  try {
-                    await onConfirm(contact);
-                    onClose();
-                  } catch {
-                    // El aviso ya salió; queda abierto para reintentar.
-                  } finally {
-                    setDeleting(false);
-                  }
-                }}
-              >
-                Borrar
-              </Button>
-            </DialogFooter>
-          </div>
-        )}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function EditNoteDialog({
-  contact,
-  onClose,
-  onSave,
-}: {
-  contact: Contact | null;
-  onClose: () => void;
-  onSave: (contact: Contact, note: string) => Promise<void>;
-}) {
-  return (
-    <Dialog open={!!contact} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className='sm:max-w-md'>
-        {contact && (
-          <EditNoteForm
-            key={contact.id}
-            contact={contact}
-            onClose={onClose}
-            onSave={onSave}
-          />
-        )}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function EditNoteForm({
-  contact,
-  onClose,
-  onSave,
-}: {
-  contact: Contact;
-  onClose: () => void;
-  onSave: (contact: Contact, note: string) => Promise<void>;
-}) {
-  const [draft, setDraft] = useState(contact.note ?? '');
-  const [saving, setSaving] = useState(false);
-
-  return (
-    <form
-      className='flex min-w-0 flex-col gap-4'
-      onSubmit={async (event) => {
-        event.preventDefault();
-        setSaving(true);
-        try {
-          await onSave(contact, draft);
-          onClose();
-        } catch {
-          // El aviso ya salió; queda abierto para reintentar.
-        } finally {
-          setSaving(false);
-        }
-      }}
-    >
-      <DialogHeader>
-        <DialogTitle className='break-words'>
-          Nota de {contact.fullName}
-        </DialogTitle>
-        <DialogDescription>{contact.eventName}</DialogDescription>
-      </DialogHeader>
-      <Textarea
-        value={draft}
-        maxLength={CONTACT_NOTE_MAX_LENGTH}
-        onChange={(event) => setDraft(event.target.value)}
-        aria-label={`Nota de ${contact.fullName}`}
-        placeholder='Ej.: le interesa el stand de bebidas'
-        autoFocus
-      />
-      <DialogFooter className='flex-wrap gap-2'>
-        <Button type='button' variant='ghost' onClick={onClose}>
-          Cancelar
-        </Button>
-        <Button type='submit' variant='accent' loading={saving}>
-          Guardar
-        </Button>
-      </DialogFooter>
-    </form>
   );
 }

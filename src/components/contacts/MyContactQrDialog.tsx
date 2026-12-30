@@ -42,7 +42,7 @@ export function MyContactQrDialog({
   );
 }
 
-function MyContactQr({ card }: { card: ContactCardData }) {
+export function MyContactQr({ card }: { card: ContactCardData }) {
   const vcard = useMemo(() => buildVCard(card), [card]);
   const [qr, setQr] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
