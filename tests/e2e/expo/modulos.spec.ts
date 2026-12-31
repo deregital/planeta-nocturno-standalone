@@ -2,7 +2,12 @@
 // roles guardan sus permisos para cuando la plataforma cambie de edition.
 import { type Page } from '@playwright/test';
 
-import { entrar, expect, test } from '@tests/e2e/support/fixtures';
+import {
+  entrar,
+  expect,
+  sinDesbordes,
+  test,
+} from '@tests/e2e/support/fixtures';
 import { query, seedEvent, tenantUrl } from '@tests/e2e/support/stack';
 
 const TICKETING_ROLE = '00000000-0000-4000-a000-000000000002';
@@ -40,6 +45,10 @@ test('Expo: quien organiza no ve mesa de trabajo, sorteos ni carpetas', async ({
   );
   await expect(page.getByRole('button', { name: /carpeta/i })).toHaveCount(0);
 
+  for (const nombre of ['Expositores', 'Acreditar', 'Perfil']) {
+    await expect(menu.getByRole('link', { name: nombre })).toBeVisible();
+  }
+
   expect(await api(page, 'marketing.board')).toBe(403);
   expect(
     await api(page, 'eventFolder.create', { name: 'Prueba', color: '#000000' }),
@@ -55,6 +64,28 @@ test('Expo: quien organiza no ve mesa de trabajo, sorteos ni carpetas', async ({
     page.getByRole('button', { name: 'Emitir ticket' }),
   ).toBeVisible();
   await expect(page.getByRole('button', { name: /sorteo/i })).toHaveCount(0);
+
+  await page.goto(`${tenantUrl()}/admin/users`);
+  await expect(
+    page.getByRole('heading', { name: 'Expositores', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Nuevo expositor' }),
+  ).toBeVisible();
+
+  // Un evento nuevo arranca con "agendar contactos".
+  await page.goto(`${tenantUrl()}/admin/event/create`);
+  const agendar = page.locator('#allowContactScan');
+  // El primer clic puede llegar antes de que la página responda.
+  await expect(async () => {
+    if (!(await agendar.isVisible())) {
+      await page
+        .getByRole('button', { name: 'Configuración adicional del evento' })
+        .click();
+    }
+    await expect(agendar).toBeVisible({ timeout: 2_000 });
+  }).toPass();
+  await expect(agendar).toBeChecked();
 
   // Boletería tiene "Sorteos" en su rol y quien organiza ya no: igual la edita.
   const [boleteria] = await query<{ id: string; fullName: string }>(
@@ -109,4 +140,16 @@ test('Expo: guardar un rol conserva los permisos de lo apagado', async ({
   await page.getByRole('button', { name: 'Guardar cambios' }).click();
   await expect(page).toHaveURL(/\/admin\/roles$/);
   expect(await permisos()).toEqual(antes);
+});
+
+test('Expo: el jefe encuentra a su equipo en Perfil', async ({ abrir }) => {
+  const page = await abrir('celular');
+  await page.setViewportSize({ width: 360, height: 640 });
+  await entrar(page, 'jefe');
+  await page.goto(`${tenantUrl()}/profile`);
+  await page.getByRole('link', { name: 'Mi equipo' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Mi equipo', exact: true }),
+  ).toBeVisible();
+  await sinDesbordes(page, 'Mi equipo');
 });

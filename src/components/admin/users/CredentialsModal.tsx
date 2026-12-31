@@ -3,6 +3,8 @@
 import { Check, Copy, Mail } from 'lucide-react';
 import { useState } from 'react';
 
+import { capitalize } from '@/editions/words';
+import { useWords } from '@/components/instance/Word';
 import { Instagram } from '@/components/icons/Instagram';
 import { WhatsApp } from '@/components/icons/WhatsApp';
 import {
@@ -35,18 +37,19 @@ export function CredentialsModal({
   type,
   loginUrl: providedLoginUrl,
 }: CredentialsModalProps) {
+  const words = useWords();
   const [copied, setCopied] = useState(false);
 
   const loginUrl = providedLoginUrl ?? `${window.location.origin}/login`;
   const entityName =
     type === 'organizer'
-      ? 'organizador'
+      ? words.organizer
       : type === 'platform'
         ? 'administrador'
         : 'usuario';
   const title =
     type === 'organizer'
-      ? 'Organizador creado'
+      ? `${capitalize(words.organizer)} creado`
       : type === 'platform'
         ? 'Plataforma creada'
         : 'Usuario creado';

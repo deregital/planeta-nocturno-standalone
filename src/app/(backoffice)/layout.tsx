@@ -10,7 +10,7 @@ import { auth } from '@/server/auth';
 import { getCurrentRequestContext } from '@/server/instance/resolve-request-context';
 import { loadMyContactCard } from '@/server/rbac/contacts-access';
 import { getCurrentAccess } from '@/server/rbac/guards';
-import { getNavFlags } from '@/server/rbac/nav-flags';
+import { getNavFlags, usesOrganizerShell } from '@/server/rbac/nav-flags';
 
 export default async function AdminLayout({
   children,
@@ -26,9 +26,11 @@ export default async function AdminLayout({
   const navFlags = await getNavFlags(access);
   const { instance } = await getCurrentRequestContext();
 
-  // Prueba de editions: por ahora el armazón propio es sólo para quien agenda
-  // contactos; el resto del panel sigue igual.
-  if (access && navFlags.contacts && EDITIONS[instance.edition].ownShell) {
+  if (
+    access &&
+    EDITIONS[instance.edition].ownShell &&
+    usesOrganizerShell(access, navFlags)
+  ) {
     return (
       <SessionProvider>
         <PermissionsProvider

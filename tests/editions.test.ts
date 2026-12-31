@@ -9,10 +9,12 @@ import { EDITIONS, parseEdition } from '@/editions/registry';
 import { routeByEdition } from '@/editions/route-request';
 import { resolveEditionRoute } from '@/editions/routing';
 import { type Edition, EDITION_IDS } from '@/editions/types';
+import { DEFAULT_WORDS } from '@/editions/words';
 import {
   getEffectivePermissions,
   mergeRolePermissions,
 } from '@/lib/rbac/modules';
+import { getVisibleRoutes } from '@/lib/rbac/navigation';
 import {
   ALL_ACCESS_PERMISSIONS,
   SYSTEM_ROLE_PERMISSIONS,
@@ -26,6 +28,8 @@ const PRUEBA: Edition = {
   ownShell: false,
   modulesOff: [],
   organizerDatabase: true,
+  words: DEFAULT_WORDS,
+  newEvent: {},
 };
 
 test('un valor vacío o desconocido se lee como `todo`', () => {
@@ -41,6 +45,8 @@ test('`todo` no reemplaza ninguna pantalla', () => {
   assert.equal(EDITIONS.todo.ownShell, false);
   assert.equal(EDITIONS.todo.organizerDatabase, true);
   assert.deepEqual(EDITIONS.todo.modulesOff, []);
+  assert.equal(EDITIONS.todo.words, DEFAULT_WORDS);
+  assert.deepEqual(EDITIONS.todo.newEvent, {});
 });
 
 test('sólo cambian las pantallas declaradas', () => {
@@ -205,4 +211,40 @@ test('guardar un rol en Expo conserva lo que no se ve', () => {
     mergeRolePermissions(['tickets:read'], current, EDITIONS.todo),
     ['tickets:read'],
   );
+});
+
+test('el menú usa las palabras y los módulos de la edition', () => {
+  const menu = (
+    role: keyof typeof SYSTEM_ROLE_PERMISSIONS,
+    id: 'todo' | 'expo',
+  ) =>
+    getVisibleRoutes(
+      getEffectivePermissions(SYSTEM_ROLE_PERMISSIONS[role], EDITIONS[id]),
+      {},
+      EDITIONS[id].words,
+    ).map((route) => route.title);
+
+  assert.deepEqual(menu('ADMIN', 'todo'), [
+    'Eventos',
+    'Estadísticas',
+    'Base de Datos',
+    'Mesa de Trabajo',
+    'Organizadores',
+    'Escanear',
+    'Mis Datos',
+    'Configuración',
+  ]);
+  assert.deepEqual(menu('ADMIN', 'expo'), [
+    'Eventos',
+    'Estadísticas',
+    'Base de Datos',
+    'Expositores',
+    'Acreditar',
+    'Perfil',
+    'Configuración',
+  ]);
+  assert.deepEqual(menu('TICKETING', 'expo'), ['Eventos', 'Acreditar']);
+  assert.deepEqual(menu('CONTROL_TICKETING', 'expo'), ['Acreditar']);
+  assert.ok(menu('CHIEF_ORGANIZER', 'todo').includes('Organizadores'));
+  assert.ok(menu('CHIEF_ORGANIZER', 'expo').includes('Mi equipo'));
 });

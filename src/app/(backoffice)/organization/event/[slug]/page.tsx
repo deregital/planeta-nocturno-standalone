@@ -3,6 +3,7 @@ import { notFound, redirect } from 'next/navigation';
 import { NuqsAdapter } from 'nuqs/adapters/next/app';
 import { Suspense } from 'react';
 
+import { Word } from '@/components/instance/Word';
 import GoBack from '@/components/common/GoBack';
 import { EventBasicInformation } from '@/components/event/individual/EventBasicInformation';
 import { OrganizerDistribution } from '@/components/event/individual/OrganizerDistribution';
@@ -179,12 +180,10 @@ export default async function EventPage({
         )}
       <MyGuests eventId={event.id} isTeamLead={isTeamLead} />
       <h2 className='text-3xl font-bold px-4 text-accent my-4'>
-        Lista de ventas
+        <Word of='sales' capital />
       </h2>
 
-      <Suspense
-        fallback={<div className='text-center p-8'>Cargando ventas...</div>}
-      >
+      <Suspense fallback={<div className='text-center p-8'>Cargando...</div>}>
         {isTeamLead ? (
           <ChiefOrganizerEventView
             event={event}

@@ -1,5 +1,6 @@
 'use client';
 
+import { Word } from '@/components/instance/Word';
 import { UserForm, type UserData } from '@/components/admin/config/UserForm';
 import OrganizerLinks from '@/components/admin/organizer/OrganizerLinks';
 import { Separator } from '@/components/ui/separator';
@@ -21,7 +22,9 @@ export default function ProfileClient({
   return (
     <div className='flex flex-col gap-4 p-4'>
       <div className='flex flex-wrap items-center gap-4'>
-        <h1 className='text-3xl font-bold text-accent'>Mis Datos</h1>
+        <h1 className='text-3xl font-bold text-accent'>
+          <Word of='profile' capital />
+        </h1>
         <div className='flex items-center justify-center mx-2 h-6'>
           <Separator orientation='vertical' className='border-accent border' />
         </div>

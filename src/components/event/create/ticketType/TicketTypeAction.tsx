@@ -1,3 +1,4 @@
+import { Word } from '@/components/instance/Word';
 import { useCreateEventStore } from '@/app/(backoffice)/admin/event/create/provider';
 import { InvitationTicketTypeAction } from '@/components/event/create/ticketType/InvitationTicketTypeAction';
 import { TraditionalTicketTypeAction } from '@/components/event/create/ticketType/TraditionalTicketTypeAction';
@@ -56,7 +57,8 @@ export default function TicketTypeAction({
         <div className='text-center'>
           <h2 className='text-2xl'>Elegí el tipo de evento</h2>
           <p className='mt-1 text-sm text-accent-dark/70'>
-            Esta elección define cómo se configuran los tickets y organizadores.
+            Esta elección define cómo se configuran los tickets y{' '}
+            <Word of='organizers' />.
           </p>
         </div>
         <div className='flex w-full flex-col gap-4'>

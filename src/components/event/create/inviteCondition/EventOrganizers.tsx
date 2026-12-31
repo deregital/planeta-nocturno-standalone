@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
+import { useWords, Word } from '@/components/instance/Word';
 import { OrganizerTableWithAction } from '@/components/event/create/inviteCondition/OrganizerTableWithAction';
 import { SendOrganizerTicketEmailOption } from '@/components/event/create/inviteCondition/SendOrganizerTicketEmailOption';
 import { Separator } from '@/components/ui/separator';
@@ -100,7 +101,7 @@ function OrganizerCapacitySummary({
       </p>
       <p className='tabular-nums'>
         <span className='text-muted-foreground'>
-          Tickets de organizadores:{' '}
+          Tickets de <Word of='organizers' />:{' '}
         </span>
         <span className='font-semibold text-accent-dark text-base'>
           {organizersForCounts.length}
@@ -149,6 +150,7 @@ export function EventOrganizersContent({
   /** En el diálogo de redistribución se pueden mover tickets que todavía no se entregaron. */
   redistributeAssignedTickets?: boolean;
 } & EventOrganizersState) {
+  const words = useWords();
   const organizersForCapacity = capacityOrganizers ?? organizers;
 
   const organizersForDistribution = useMemo(
@@ -326,7 +328,7 @@ export function EventOrganizersContent({
     const tagOptions = Array.from(tagGroups.entries()).map(
       ([tagId, tagData]) => ({
         value: `tag:${tagId}`,
-        label: `🏷️ ${tagData.name} (${tagData.organizers.length} organizador${tagData.organizers.length > 1 ? 'es' : ''})`,
+        label: `🏷️ ${tagData.name} (${tagData.organizers.length} ${tagData.organizers.length > 1 ? words.organizers : words.organizer})`,
         tagData,
       }),
     );
@@ -361,7 +363,7 @@ export function EventOrganizersContent({
 
         return {
           value: `chief:${chiefId}`,
-          label: `👤 ${chiefData.name} - ${chiefData.organizers[0]?.dni}${relatedCount > 0 ? ` (${relatedCount} organizador${relatedCount > 1 ? 'es' : ''})` : ''}`,
+          label: `👤 ${chiefData.name} - ${chiefData.organizers[0]?.dni}${relatedCount > 0 ? ` (${relatedCount} ${relatedCount > 1 ? words.organizers : words.organizer})` : ''}`,
           chiefData,
         };
       },
@@ -386,7 +388,7 @@ export function EventOrganizersContent({
     }
 
     return groups.length > 0 ? groups : undefined;
-  }, [organizersData, selectedOrganizers]);
+  }, [organizersData, selectedOrganizers, words]);
 
   // Limpiar la selección del combobox cuando se eliminan organizadores
   useEffect(() => {
@@ -446,12 +448,12 @@ export function EventOrganizersContent({
       );
       if (!added) {
         toast.error(
-          'No hay tickets restantes ni tickets que se puedan reasignar (algún organizador debe tener más de 1).',
+          `No hay tickets restantes ni tickets que se puedan reasignar (algún ${words.organizer} debe tener más de 1).`,
         );
       }
       return added;
     },
-    [addInvitationOrganizersStealingTickets, invitationCapacity],
+    [addInvitationOrganizersStealingTickets, invitationCapacity, words],
   );
 
   return (
@@ -464,7 +466,7 @@ export function EventOrganizersContent({
       >
         <div className='min-w-0 flex-1'>
           <VirtualizedCombobox
-            searchPlaceholder='Agregar organizador...'
+            searchPlaceholder={`Agregar ${words.organizer}...`}
             onSelectOption={(option) => {
               if (option.startsWith('tag:')) {
                 const tagId = option.replace('tag:', '');

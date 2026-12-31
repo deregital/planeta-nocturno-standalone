@@ -1,3 +1,4 @@
+import { Word } from '@/components/instance/Word';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
@@ -26,7 +27,8 @@ export function SendOrganizerTicketEmailOption({
         disabled={disabled}
       />
       <Label className='text-sm'>
-        Enviar tickets por correo a cada organizador al crear el evento
+        Enviar tickets por correo a cada <Word of='organizer' /> al crear el
+        evento
       </Label>
     </div>
   );

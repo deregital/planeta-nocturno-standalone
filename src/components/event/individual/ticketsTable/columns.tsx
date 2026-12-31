@@ -18,6 +18,7 @@ import { parseAsString, useQueryStates } from 'nuqs';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 
+import { useWords, Word } from '@/components/instance/Word';
 import { downloadTicket } from '@/app/(backoffice)/admin/event/[slug]/actions';
 import { DeleteTicketDialog } from '@/components/event/individual/ticketsTable/DeleteTicketDialog';
 import { TicketEntryTimeCell } from '@/components/event/individual/ticketsTable/TicketEntryTimeCell';
@@ -528,7 +529,7 @@ export function generateTicketColumns({
                 : column.toggleSorting(column.getIsSorted() === 'asc')
             }
           >
-            Organizador
+            <Word of='organizer' capital />
             {column.getIsSorted() ? (
               <ArrowDownAZ
                 className={cn(column.getIsSorted() === 'asc' && 'rotate-180')}
@@ -570,7 +571,7 @@ export function generateTicketColumns({
                 : column.toggleSorting(column.getIsSorted() === 'asc')
             }
           >
-            Jefe del Organizador
+            Jefe del <Word of='organizer' capital />
             {column.getIsSorted() ? (
               <ArrowDownAZ
                 className={cn(column.getIsSorted() === 'asc' && 'rotate-180')}
@@ -724,7 +725,11 @@ export function generateTicketColumns({
               });
               utils.events.getById.invalidate(ticket.eventId ?? '');
               setOpen(false);
-              toast.success('Organizador del ticket actualizado');
+              toast.success(
+                <>
+                  <Word of='organizer' capital /> del ticket actualizado
+                </>,
+              );
               // Cierre suave: dar tiempo a ver el toast y a la animación
               setTimeout(() => {
                 setOpenOrganizerModal(false);
@@ -739,8 +744,10 @@ export function generateTicketColumns({
           enabled: openOrganizerModal && !!ticket.eventId && canChangeOrganizer,
         });
         // eslint-disable-next-line react-hooks/rules-of-hooks
+        const words = useWords();
+        // eslint-disable-next-line react-hooks/rules-of-hooks
         const organizerOptions = useMemo(() => {
-          const base = [{ value: '', label: 'Sin organizador' }];
+          const base = [{ value: '', label: `Sin ${words.organizer}` }];
           const data = eventQuery.data as
             | {
                 eventXorganizers?: Array<{
@@ -760,7 +767,7 @@ export function generateTicketColumns({
               label: exo.user.fullName ?? exo.organizerId,
             })) ?? [];
           return [...base, ...organizers];
-        }, [eventQuery.data]);
+        }, [eventQuery.data, words]);
 
         // eslint-disable-next-line react-hooks/rules-of-hooks
         const previewOrganizer = useMemo(() => {
@@ -939,7 +946,9 @@ export function generateTicketColumns({
                         setOpenOrganizerModal(true);
                       }}
                     >
-                      <span>Cambiar organizador</span>
+                      <span>
+                        Cambiar <Word of='organizer' />
+                      </span>
                       <UserCircle className='size-4' />
                     </DropdownMenuItem>
                   )}
@@ -989,16 +998,19 @@ export function generateTicketColumns({
                   }}
                 >
                   <DialogHeader>
-                    <DialogTitle>Asignar organizador al ticket</DialogTitle>
+                    <DialogTitle>
+                      Asignar <Word of='organizer' /> al ticket
+                    </DialogTitle>
                     <DialogDescription>
-                      Elegí el organizador que invitó a esta persona.
+                      Elegí el <Word of='organizer' /> que invitó a esta
+                      persona.
                     </DialogDescription>
                   </DialogHeader>
 
                   <div className='flex flex-col gap-4'>
                     <VirtualizedCombobox
-                      searchPlaceholder='Buscar organizador del evento...'
-                      notFoundPlaceholder='No hay más organizadores disponibles'
+                      searchPlaceholder={`Buscar ${words.organizer} del evento...`}
+                      notFoundPlaceholder={`No hay más ${words.organizers} disponibles`}
                       options={organizerOptions}
                       selectedOption={selectedComboboxOption ?? ''}
                       onSelectedOptionChange={(value) =>
@@ -1014,7 +1026,9 @@ export function generateTicketColumns({
                     {previewOrganizer && (
                       <div className='rounded-md border bg-muted/30 p-4'>
                         {previewOrganizer.type === 'none' ? (
-                          <p className='text-sm'>Sin organizador asignado</p>
+                          <p className='text-sm'>
+                            Sin <Word of='organizer' /> asignado
+                          </p>
                         ) : (
                           <dl className='grid gap-1 text-sm'>
                             <div>

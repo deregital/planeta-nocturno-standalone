@@ -1,3 +1,4 @@
+import type { Vocabulary } from '@/editions/words';
 import type { ModuleId } from '@/lib/rbac/modules';
 
 /** Las ediciones que existen. Los ids se guardan en la base de control. */
@@ -38,4 +39,7 @@ export type Edition = {
   modulesOff: readonly ModuleId[];
   /** Si un organizador ve "Base de datos" con las personas que trajo. */
   organizerDatabase: boolean;
+  words: Vocabulary;
+  /** Lo que arranca distinto al crear un evento. Se puede cambiar en el alta. */
+  newEvent: { allowContactScan?: boolean };
 };

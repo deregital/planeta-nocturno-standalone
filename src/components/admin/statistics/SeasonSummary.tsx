@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs';
 import { useMemo, useState } from 'react';
 
+import { capitalize } from '@/editions/words';
+import { useWords, Word } from '@/components/instance/Word';
 import {
   EmptyState,
   LegendKey,
@@ -805,23 +807,28 @@ function PeopleSection({ season }: { season: Season }) {
 const ORGANIZERS_SHOWN = 10;
 
 function OrganizersSection({ season }: { season: Season }) {
+  const words = useWords();
   const [showAll, setShowAll] = useState(false);
   const rows = season.byOrganizer.filter((row) => row.id);
   const direct = season.byOrganizer.find((row) => !row.id);
   const visible = showAll ? rows : rows.slice(0, ORGANIZERS_SHOWN);
   return (
     <Section
-      title='Organizadores'
+      title={capitalize(words.organizers)}
       description='Entradas que vendió o invitó cada uno en el rango, cuántas ingresaron y en cuántas fechas vendió.'
     >
       {rows.length === 0 ? (
-        <EmptyState>Ninguna entrada del rango tiene organizador.</EmptyState>
+        <EmptyState>
+          Ninguna entrada del rango tiene {words.organizer}.
+        </EmptyState>
       ) : (
         <Table>
           <TableHeader>
             <TableRow>
               <TableHead className='w-8'>#</TableHead>
-              <TableHead>Organizador</TableHead>
+              <TableHead>
+                <Word of='organizer' capital />
+              </TableHead>
               <TableHead className='text-right'>Entradas</TableHead>
               <TableHead className='text-right'>Ingresaron</TableHead>
               <TableHead className='text-right'>%</TableHead>
@@ -851,7 +858,9 @@ function OrganizersSection({ season }: { season: Season }) {
               <TableRow>
                 <TableCell />
                 <TableCell className='max-w-44 font-normal text-gray-600 sm:max-w-56'>
-                  <span className='block truncate'>Sin organizador</span>
+                  <span className='block truncate'>
+                    Sin <Word of='organizer' />
+                  </span>
                 </TableCell>
                 <OrganizerCounts row={direct} />
               </TableRow>

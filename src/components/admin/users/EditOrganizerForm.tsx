@@ -2,6 +2,7 @@ import { Pencil } from 'lucide-react';
 import { useActionState, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
+import { Word } from '@/components/instance/Word';
 import { updateOrganizer } from '@/app/(backoffice)/admin/users/[id]/edit/actions';
 import {
   type OrganizerData,
@@ -92,7 +93,11 @@ export default function EditOrganizerForm({
       successHandledRef.current = true;
       utils.user.getOrganizers.invalidate();
       setOpen(false);
-      toast.success('Organizador actualizado correctamente');
+      toast.success(
+        <>
+          <Word of='organizer' capital /> actualizado correctamente
+        </>,
+      );
     }
   }, [state.success, utils]);
 
@@ -117,7 +122,9 @@ export default function EditOrganizerForm({
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Editar organizador</DialogTitle>
+          <DialogTitle>
+            Editar <Word of='organizer' />
+          </DialogTitle>
         </DialogHeader>
         <OrganizerForm
           key={formKey}

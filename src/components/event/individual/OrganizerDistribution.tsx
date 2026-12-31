@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 
+import { useWords } from '@/components/instance/Word';
 import { EventOrganizersContent } from '@/components/event/create/inviteCondition/EventOrganizers';
 import { useCan } from '@/components/rbac/PermissionsProvider';
 import { Button } from '@/components/ui/button';
@@ -51,12 +52,13 @@ function OrganizerDistributionSaveButton({
 }) {
   const chiefOrganizerId = useChiefOrganizerId();
   const router = useRouter();
+  const words = useWords();
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const updateChiefDistribution =
     trpc.events.updateChiefOrganizerTicketDistribution.useMutation({
       onSuccess: () => {
-        toast.success('Tickets para organizadores actualizados');
+        toast.success(`Tickets para ${words.organizers} actualizados`);
         router.refresh();
         onSuccess();
         setIsSubmitting(false);
@@ -64,7 +66,7 @@ function OrganizerDistributionSaveButton({
       onError: (error) => {
         toast.error(
           error.message ||
-            'Error al actualizar los tickets para organizadores. Por favor, intente nuevamente.',
+            `Error al actualizar los tickets para ${words.organizers}. Por favor, intente nuevamente.`,
         );
         setIsSubmitting(false);
       },
@@ -72,7 +74,7 @@ function OrganizerDistributionSaveButton({
 
   const updateEvent = trpc.events.update.useMutation({
     onSuccess: () => {
-      toast.success('Tickets para organizadores actualizados');
+      toast.success(`Tickets para ${words.organizers} actualizados`);
       router.refresh();
       onSuccess();
       setIsSubmitting(false);
@@ -80,7 +82,7 @@ function OrganizerDistributionSaveButton({
     onError: (error) => {
       toast.error(
         error.message ||
-          'Error al actualizar los tickets para organizadores. Por favor, intente nuevamente.',
+          `Error al actualizar los tickets para ${words.organizers}. Por favor, intente nuevamente.`,
       );
       setIsSubmitting(false);
     },

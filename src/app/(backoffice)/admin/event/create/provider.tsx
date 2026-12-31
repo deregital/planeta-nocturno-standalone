@@ -7,6 +7,8 @@ import {
   createEventStore,
   type CreateEventStore,
 } from '@/app/(backoffice)/admin/event/create/state';
+import { useInstance } from '@/components/instance/InstanceProvider';
+import { EDITIONS } from '@/editions/registry';
 
 export type CreateEventStoreApi = ReturnType<typeof createEventStore>;
 
@@ -21,9 +23,10 @@ export interface CreateEventStoreProviderProps {
 export function CreateEventStoreProvider({
   children,
 }: CreateEventStoreProviderProps) {
+  const { edition } = useInstance();
   const storeRef = useRef<CreateEventStoreApi | null>(null);
   if (storeRef.current === null) {
-    storeRef.current = createEventStore();
+    storeRef.current = createEventStore(EDITIONS[edition].newEvent);
   }
 
   return (

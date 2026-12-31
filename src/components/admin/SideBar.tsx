@@ -17,6 +17,7 @@ import {
 import { usePathname } from 'next/navigation';
 import { useMemo } from 'react';
 
+import { useWords } from '@/components/instance/Word';
 import SideBarTile from '@/components/admin/SideBarTile';
 import { usePermissions } from '@/components/rbac/PermissionsProvider';
 import { WORKBOARD_PATH } from '@/lib/marketing/workboard';
@@ -40,14 +41,15 @@ const routeIcons: Record<string, React.ReactNode> = {
 /** Rutas del menú visibles para el usuario actual según sus permisos. */
 export function useNavRoutes() {
   const { permissions, navFlags } = usePermissions();
+  const words = useWords();
 
   return useMemo(
     () =>
-      getVisibleRoutes([...permissions], navFlags).map((route) => ({
+      getVisibleRoutes([...permissions], navFlags, words).map((route) => ({
         ...route,
         icon: routeIcons[route.href],
       })),
-    [permissions, navFlags],
+    [permissions, navFlags, words],
   );
 }
 

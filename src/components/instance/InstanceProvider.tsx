@@ -14,7 +14,7 @@ export type PublicInstance = {
   edition: EditionId;
 };
 
-const InstanceContext = createContext<PublicInstance | null>(null);
+export const InstanceContext = createContext<PublicInstance | null>(null);
 
 export function InstanceProvider({
   instance,

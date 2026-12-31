@@ -2,6 +2,7 @@ import { type ColumnDef } from '@tanstack/react-table';
 import { TrashIcon, UserPen } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
+import { useWords, Word } from '@/components/instance/Word';
 import { useCreateEventStore } from '@/app/(backoffice)/admin/event/create/provider';
 import { type EventState } from '@/app/(backoffice)/admin/event/create/state';
 import { DataTable } from '@/components/common/DataTable';
@@ -69,6 +70,7 @@ type TicketTypeOrganizersModalProps = {
 export default function TicketTypeOrganizersModal({
   ticketType,
 }: TicketTypeOrganizersModalProps) {
+  const words = useWords();
   const [open, setOpen] = useState(false);
   const [selectedComboboxOption, setSelectedComboboxOption] = useState('');
 
@@ -171,7 +173,7 @@ export default function TicketTypeOrganizersModal({
         const tagOptions = Array.from(tagGroups.entries()).map(
           ([tagId, tagData]) => ({
             value: `tag:${tagId}`,
-            label: `🏷️ ${tagData.name} (${tagData.organizerIds.length} organizador${tagData.organizerIds.length > 1 ? 'es' : ''})`,
+            label: `🏷️ ${tagData.name} (${tagData.organizerIds.length} ${tagData.organizerIds.length > 1 ? words.organizers : words.organizer})`,
           }),
         );
 
@@ -204,7 +206,7 @@ export default function TicketTypeOrganizersModal({
 
         return {
           value: `chief:${chief.id}`,
-          label: `👤 ${chief.fullName} - ${chief.dni}${relatedCount > 0 ? ` (${relatedCount} organizador${relatedCount > 1 ? 'es' : ''})` : ''}`,
+          label: `👤 ${chief.fullName} - ${chief.dni}${relatedCount > 0 ? ` (${relatedCount} ${relatedCount > 1 ? words.organizers : words.organizer})` : ''}`,
         };
       });
 
@@ -220,6 +222,7 @@ export default function TicketTypeOrganizersModal({
     assignedOrganizerIds,
     allOrganizersData,
     eventOrganizerIds,
+    words,
   ]);
 
   // Función para agregar organizador(es)
@@ -296,16 +299,19 @@ export default function TicketTypeOrganizersModal({
       </DialogTrigger>
       <DialogContent className='max-w-xl! md:max-w-3xl!'>
         <DialogHeader>
-          <DialogTitle>Organizadores del ticket</DialogTitle>
+          <DialogTitle>
+            <Word of='organizers' capital /> del ticket
+          </DialogTitle>
           <DialogDescription>
-            Selecciona los organizadores que pueden vender este tipo de ticket.
+            Selecciona los <Word of='organizers' /> que pueden vender este tipo
+            de ticket.
           </DialogDescription>
         </DialogHeader>
 
         <div className='flex flex-col gap-4'>
           <VirtualizedCombobox
-            searchPlaceholder='Buscar organizador del evento...'
-            notFoundPlaceholder='No hay más organizadores disponibles'
+            searchPlaceholder={`Buscar ${words.organizer} del evento...`}
+            notFoundPlaceholder={`No hay más ${words.organizers} disponibles`}
             options={organizerOptions}
             groupedOptions={groupedOptions}
             selectedOption={selectedComboboxOption}
@@ -318,7 +324,7 @@ export default function TicketTypeOrganizersModal({
           <DataTable
             disableExport
             fullWidth={false}
-            noResultsPlaceholder='No hay organizadores asignados. Todos los organizadores podrán vender este ticket.'
+            noResultsPlaceholder={`No hay ${words.organizers} asignados. Todos los ${words.organizers} podrán vender este ticket.`}
             divClassName='mx-0! w-full! max-w-full!'
             columns={columns}
             data={assignedOrganizers}

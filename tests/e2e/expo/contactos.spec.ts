@@ -112,15 +112,15 @@ test('Expo: contactos con barra inferior, nota, QR y permisos', async ({
     await page.getByRole('button', { name: 'Cerrar sesión' }).click();
     await expect(page).toHaveURL(/\/login/);
 
-    // Quien no agenda contactos no entra a la pantalla ni ve el armazón nuevo.
+    // Quien no agenda contactos tiene la misma barra, sin esas dos pantallas.
     const otra = await abrir('celular');
     await entrar(otra, 'orga1');
     await otra.goto(`${tenantUrl()}/organization/contacts`);
     await expect(otra).toHaveURL(/\/organization$/);
-    await expect(otra.getByRole('button', { name: 'Mi QR' })).toHaveCount(0);
-    await expect(
-      otra.getByRole('main').getByText('Próximos Eventos'),
-    ).toBeVisible();
+    const suBarra = otra.getByRole('navigation', { name: 'Principal' });
+    await expect(suBarra.getByRole('link')).toHaveText(['Invitar', 'Perfil']);
+    await expect(suBarra.getByRole('button')).toHaveText(['Mi QR']);
+    await sinDesbordes(otra, 'Invitar sin contactos');
     // Tampoco Base de datos: también es expositor.
     await otra.goto(`${tenantUrl()}/admin/database`);
     await expect(otra).toHaveURL(/\/organization$/);

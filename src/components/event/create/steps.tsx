@@ -2,6 +2,8 @@
 
 import { useState } from 'react';
 
+import { capitalize } from '@/editions/words';
+import { useWords } from '@/components/instance/Word';
 import { useCreateEventStore } from '@/app/(backoffice)/admin/event/create/provider';
 import GoBack from '@/components/common/GoBack';
 import { EventGeneralInformation } from '@/components/event/create/EventGeneralInformation';
@@ -22,6 +24,7 @@ import {
 import { cn } from '@/lib/utils';
 
 export function Steps() {
+  const words = useWords();
   const [currentStep, setCurrentStep] = useState(1);
   const inviteCondition = useCreateEventStore(
     (state) => state.event.inviteCondition,
@@ -45,7 +48,7 @@ export function Steps() {
       ? []
       : [
           {
-            title: 'Organizadores',
+            title: capitalize(words.organizers),
             component: (
               <EventInvitationTypeAction next={goNext} back={goBack} />
             ),

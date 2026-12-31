@@ -3,6 +3,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
+import { useWords, Word } from '@/components/instance/Word';
 import { useCreateEventStore } from '@/app/(backoffice)/admin/event/create/provider';
 import { EventGeneralInformation } from '@/components/event/create/EventGeneralInformation';
 import { OrganizerTableWithAction } from '@/components/event/create/inviteCondition/OrganizerTableWithAction';
@@ -14,6 +15,7 @@ import { type InviteCondition } from '@/server/types';
 import { ORGANIZER_TICKET_TYPE_NAME } from '@/server/utils/constants';
 
 export default function PreviewEvent({ back }: { back: () => void }) {
+  const words = useWords();
   const ticketTypes = useCreateEventStore((state) => state.ticketTypes);
   const event = useCreateEventStore((state) => state.event);
   const sendOrganizerTicketEmail = useCreateEventStore(
@@ -68,7 +70,7 @@ export default function PreviewEvent({ back }: { back: () => void }) {
 
       if (totalInvitationTickets < 1) {
         toast.error(
-          'Debes asignar al menos un ticket entre los organizadores.',
+          `Debes asignar al menos un ticket entre los ${words.organizers}.`,
         );
         return;
       }
@@ -117,7 +119,9 @@ export default function PreviewEvent({ back }: { back: () => void }) {
       <EventGeneralInformation action='PREVIEW' />
       {organizers.length > 0 && (
         <section>
-          <h3 className='text-2xl'>Organizadores</h3>
+          <h3 className='text-2xl'>
+            <Word of='organizers' capital />
+          </h3>
           <OrganizerTableWithAction
             data={organizers}
             numberTitle={

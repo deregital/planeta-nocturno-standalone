@@ -29,8 +29,7 @@ export type EventFormState = Omit<CreateEventSchema, 'inviteCondition'> & {
 export type EventState = {
   event: EventFormState;
   ticketTypes: (
-    | (CreateTicketTypeSchema & { id: string | null })
-    | TicketTypeSchema
+    (CreateTicketTypeSchema & { id: string | null }) | TicketTypeSchema
   )[];
   organizers: OrganizerSchema[];
   sendOrganizerTicketEmail: boolean;
@@ -197,9 +196,12 @@ function updateOrganizerTicketTypeMaxAvailable(
   );
 }
 
-export const createEventStore = (initState: EventState = initialState) => {
+export const createEventStore = (
+  newEvent: Partial<EventState['event']> = {},
+) => {
   return createStore<CreateEventStore>((set, get) => ({
-    ...initState,
+    ...initialState,
+    event: { ...initialState.event, ...newEvent },
     setEvent: (event) => {
       set((state) => {
         const nextEvent = { ...state.event, ...event };

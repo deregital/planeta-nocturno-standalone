@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { parseAsString, useQueryState } from 'nuqs';
 import { useMemo, useState } from 'react';
 
+import { capitalize } from '@/editions/words';
+import { useWords, Word } from '@/components/instance/Word';
 import { DayColumnsChart } from '@/components/admin/statistics/DayColumnsChart';
 import { EntryCurveChart } from '@/components/admin/statistics/EntryCurveChart';
 import {
@@ -312,6 +314,7 @@ function NightReportView({
   baseline: Baseline | undefined;
   onSelectEvent: (id: string) => void;
 }) {
+  const words = useWords();
   const { tickets, organizers, unpaid } = report.totals;
   const open = report.status !== 'closed';
   const pastNights = baseline?.dates.length ?? 0;
@@ -336,7 +339,7 @@ function NightReportView({
 
   const aside = [
     organizers.valid > 0 &&
-      `${formatCount(organizers.valid)} de organizadores (${formatCount(organizers.entered)} ingresaron)`,
+      `${formatCount(organizers.valid)} de ${words.organizers} (${formatCount(organizers.entered)} ingresaron)`,
     unpaidTotal > 0 && `${formatCount(unpaidTotal)} de reservas sin pagar`,
     tickets.scannedOutsideWindow > 0 &&
       `${formatCount(tickets.scannedOutsideWindow)} escaneadas fuera del horario del evento (pruebas)`,
@@ -611,8 +614,8 @@ function MoneySection({
         <>
           Cobrado: lo que pagaron las compras, con el cargo por servicio. No
           descuenta la comisión del medio de pago ni devoluciones, que todavía
-          no se guardan. Las compras arrepentidas, las de organizadores y las
-          reservas sin pagar no suman.
+          no se guardan. Las compras arrepentidas, las de{' '}
+          <Word of='organizers' /> y las reservas sin pagar no suman.
         </>
       }
     >
@@ -940,23 +943,28 @@ function PeopleSection({ report }: { report: Report }) {
 const ORGANIZERS_SHOWN = 10;
 
 function OrganizersSection({ report }: { report: Report }) {
+  const words = useWords();
   const [showAll, setShowAll] = useState(false);
   const rows = report.byOrganizer.filter((row) => row.id);
   const direct = report.byOrganizer.find((row) => !row.id);
   const visible = showAll ? rows : rows.slice(0, ORGANIZERS_SHOWN);
   return (
     <Section
-      title='Organizadores'
+      title={capitalize(words.organizers)}
       description='Entradas que vendió o invitó cada uno, y cuántas ingresaron.'
     >
       {rows.length === 0 ? (
-        <EmptyState>Ninguna de estas entradas tiene organizador.</EmptyState>
+        <EmptyState>
+          Ninguna de estas entradas tiene {words.organizer}.
+        </EmptyState>
       ) : (
         <Table>
           <TableHeader>
             <TableRow>
               <TableHead className='w-8'>#</TableHead>
-              <TableHead>Organizador</TableHead>
+              <TableHead>
+                <Word of='organizer' capital />
+              </TableHead>
               <TableHead className='text-right'>Entradas</TableHead>
               <TableHead className='text-right'>Ingresaron</TableHead>
               <TableHead className='text-right'>%</TableHead>
@@ -985,7 +993,9 @@ function OrganizersSection({ report }: { report: Report }) {
               <TableRow>
                 <TableCell />
                 <TableCell className='max-w-44 font-normal text-gray-600 sm:max-w-64'>
-                  <span className='block truncate'>Sin organizador</span>
+                  <span className='block truncate'>
+                    Sin <Word of='organizer' />
+                  </span>
                 </TableCell>
                 <OrganizerCounts row={direct} />
               </TableRow>

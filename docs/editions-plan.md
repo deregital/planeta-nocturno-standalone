@@ -174,6 +174,14 @@ página redirige y su API responde prohibido; al volver a `todo`, reaparece con 
 Hecho en Expo: apaga Mesa de Trabajo, sorteos y carpetas (`modulesOff` en el registro,
 `src/lib/rbac/modules.ts`). Las otras editions siguen con todo hasta su etapa.
 
+- Palabras en `src/editions/words.ts`; en pantalla, `useWords` o `<Word>`. Cambian el menú, la lista de
+  expositores, el alta de eventos, las tablas del evento y Estadísticas. Siguen diciendo "organizador"
+  los errores del servidor, el editor de roles, las planillas de Excel, los mails, la compra y el tipo
+  de ticket "Organizador" (el código lo reconoce por ese nombre).
+- Todos los expositores usan la barra nueva. Contactos y Escanear aparecen sólo si agendan contactos.
+  Quien además maneja eventos sigue con el panel.
+- Los eventos nuevos de Expo arrancan con "agendar contactos" prendido (`newEvent`).
+
 ### Etapa 3: kit y Expo (piloto)
 
 Expo primero porque su parte central ya existe: contactos, notas, escaneo sin señal y QR propio.

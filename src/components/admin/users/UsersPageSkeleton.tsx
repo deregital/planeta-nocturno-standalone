@@ -1,3 +1,4 @@
+import { Word } from '@/components/instance/Word';
 import { AdminTableFrame } from '@/components/admin/AdminTableSkeleton';
 import { Skeleton } from '@/components/ui/skeleton';
 
@@ -8,7 +9,9 @@ export default function UsersPageSkeleton() {
       aria-live='polite'
       className='flex min-w-0 flex-col gap-4 py-4'
     >
-      <span className='sr-only'>Cargando organizadores</span>
+      <span className='sr-only'>
+        Cargando <Word of='organizers' />
+      </span>
       <div className='flex flex-col gap-4 px-4 sm:flex-row sm:items-center sm:justify-between'>
         <Skeleton className='h-9 w-52' />
         <div className='flex flex-wrap gap-2'>

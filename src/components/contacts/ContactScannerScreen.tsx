@@ -4,6 +4,7 @@ import { ArrowLeft, History, QrCode } from 'lucide-react';
 import { type Route } from 'next';
 import Link from 'next/link';
 
+import { useWords } from '@/components/instance/Word';
 import { type ContactCard } from '@/components/contacts/contact-card';
 import { ContactScanCard } from '@/components/contacts/ContactScanCard';
 import { ContactsStatusBar } from '@/components/contacts/ContactsStatusBar';
@@ -31,6 +32,7 @@ const BACK_LINK_CLASS =
  * opción prendida que están pasando; no hay que elegir nada.
  */
 export function ContactScannerScreen({ myCard }: { myCard: ContactCardData }) {
+  const words = useWords();
   const {
     online,
     events,
@@ -111,7 +113,7 @@ export function ContactScannerScreen({ myCard }: { myCard: ContactCardData }) {
           <p className='text-sm text-accent-dark/70'>
             {events.length > 0
               ? 'Escaneá el QR del ticket de la persona para agendarla (no registra el ingreso: entra por la puerta igual) o un QR de contacto.'
-              : 'Escaneá un QR de contacto: el "Mi QR de contacto" de otro organizador o la tarjeta que comparte cualquier celular.'}
+              : `Escaneá un QR de contacto: el "Mi QR de contacto" de otro ${words.organizer} o la tarjeta que comparte cualquier celular.`}
           </p>
         )}
       </div>

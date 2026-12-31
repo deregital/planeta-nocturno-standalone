@@ -1,5 +1,6 @@
 import { toast } from 'sonner';
 
+import { useWords, Word } from '@/components/instance/Word';
 import { useCreateEventStore } from '@/app/(backoffice)/admin/event/create/provider';
 import { EventOrganizers } from '@/components/event/create/inviteCondition/EventOrganizers';
 import { Button } from '@/components/ui/button';
@@ -13,6 +14,7 @@ export function EventInvitationTypeAction({
   next: () => void;
   back: () => void;
 }) {
+  const words = useWords();
   const event = useCreateEventStore((state) => state.event);
   const organizers = useCreateEventStore((state) => state.organizers);
   const ticketTypes = useCreateEventStore((state) => state.ticketTypes);
@@ -31,7 +33,7 @@ export function EventInvitationTypeAction({
 
     if (event.inviteCondition === 'INVITATION' && organizers.length === 0) {
       toast.error(
-        'Debes seleccionar al menos un organizador en modo invitación',
+        `Debes seleccionar al menos un ${words.organizer} en modo invitación`,
       );
       return;
     }
@@ -46,7 +48,7 @@ export function EventInvitationTypeAction({
 
       if (totalInvitationTickets < 1) {
         toast.error(
-          'Debes asignar al menos un ticket entre los organizadores.',
+          `Debes asignar al menos un ticket entre los ${words.organizers}.`,
         );
         return;
       }
@@ -88,7 +90,7 @@ export function EventInvitationTypeAction({
           </p>
           {event.inviteCondition === 'SIMPLE' ? (
             <div className='flex min-h-44 items-center justify-center text-center'>
-              El evento Simple no requiere configurar organizadores.
+              El evento Simple no requiere configurar <Word of='organizers' />.
             </div>
           ) : (
             <EventOrganizers type={event.inviteCondition} />

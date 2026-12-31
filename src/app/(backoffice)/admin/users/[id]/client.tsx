@@ -7,6 +7,7 @@ import { Loader } from 'lucide-react';
 import { createParser, useQueryState } from 'nuqs';
 import { useMemo } from 'react';
 
+import { useWords } from '@/components/instance/Word';
 import { DateRangePicker } from '@/components/admin/DataRangePicker';
 import OrganizerLinks from '@/components/admin/organizer/OrganizerLinks';
 import { DataTable } from '@/components/common/DataTable';
@@ -146,6 +147,7 @@ const eventColumns: StrictColumnDef<RecentEvent>[] = [
 ];
 
 export default function Client({ organizerId }: { organizerId: string }) {
+  const words = useWords();
   // Las fechas como en Estadísticas: cada día va de las 06:00 a las 06:00
   // del siguiente (ver nightRangeBounds).
   const today = useMemo(() => todayKey(), []);
@@ -287,7 +289,9 @@ export default function Client({ organizerId }: { organizerId: string }) {
                 {stats.team && (
                   <OrganizerStatsTiles
                     title={`De su equipo (${formatCount(stats.team.members)} ${
-                      stats.team.members === 1 ? 'organizador' : 'organizadores'
+                      stats.team.members === 1
+                        ? words.organizer
+                        : words.organizers
                     })`}
                     stats={stats.team}
                   />

@@ -7,6 +7,7 @@ import { format as formatPhoneNumber } from 'libphonenumber-js';
 import { ArrowDown, ArrowUp, ArrowUpDown, Cake } from 'lucide-react';
 import { useSession } from 'next-auth/react';
 
+import { Word } from '@/components/instance/Word';
 import { AddTag } from '@/components/admin/users/AddTag';
 import { DeleteUserModal } from '@/components/admin/users/DeleteUserModal';
 import EditOrganizerForm from '@/components/admin/users/EditOrganizerForm';
@@ -401,7 +402,7 @@ export const organizerColumns: StrictColumnDef<
           onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
           className='flex items-center gap-2 font-bold'
         >
-          Jefe del Organizador
+          Jefe del <Word of='organizer' capital />
           {sorted === 'asc' && <ArrowUp className='h-4 w-4' />}
           {sorted === 'desc' && <ArrowDown className='h-4 w-4' />}
           {!sorted && <ArrowUpDown className='h-4 w-4' />}

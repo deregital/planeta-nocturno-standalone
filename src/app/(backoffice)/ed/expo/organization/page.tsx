@@ -4,7 +4,7 @@ import { organizerEventUrl } from '@/lib/organizer-link';
 import { hasPermission } from '@/lib/rbac/permissions';
 import { getCurrentRequestContext } from '@/server/instance/resolve-request-context';
 import { requirePagePermission } from '@/server/rbac/guards';
-import { getNavFlags } from '@/server/rbac/nav-flags';
+import { getNavFlags, usesOrganizerShell } from '@/server/rbac/nav-flags';
 import { loadMyEvents } from '@/server/services/organizerEvents';
 import { getOrganizerLinkData } from '@/server/services/organizerInvite';
 import { trpc } from '@/server/trpc/server';
@@ -15,12 +15,12 @@ export default async function ExpoInvitePage({
   searchParams: Promise<{ evento?: string | string[] }>;
 }) {
   const access = await requirePagePermission('organizer:act');
-  const [{ upcomingEvents, pastEvents }, { contacts }] = await Promise.all([
+  const [{ upcomingEvents, pastEvents }, navFlags] = await Promise.all([
     loadMyEvents(),
     getNavFlags(access),
   ]);
-  // Quien no agenda contactos sigue con el armazón de siempre: también su inicio.
-  if (!contacts) {
+  // Con el armazón de siempre va también el inicio de siempre.
+  if (!usesOrganizerShell(access, navFlags)) {
     return (
       <ClassicMyEvents
         upcomingEvents={upcomingEvents}

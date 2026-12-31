@@ -4,6 +4,7 @@ import { QrCode, Search } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
+import { Word } from '@/components/instance/Word';
 import EventCheckboxRow from '@/components/admin/ticketing/EventCheckboxRow';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -68,7 +69,9 @@ export default function TicketingPage() {
       className='flex flex-col gap-6 p-4 max-w-lg mx-auto w-full'
     >
       <div className='flex flex-wrap items-center justify-between gap-x-4 gap-y-2'>
-        <h1 className='text-2xl font-bold text-accent'>Escanear Tickets</h1>
+        <h1 className='text-2xl font-bold text-accent'>
+          <Word of='doorTitle' capital />
+        </h1>
         <button
           type='button'
           onClick={() => setShowAll((prev) => !prev)}

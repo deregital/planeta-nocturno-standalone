@@ -4,6 +4,7 @@ import {
   EDITION_IDS,
   type EditionId,
 } from '@/editions/types';
+import { DEFAULT_WORDS } from '@/editions/words';
 
 /**
  * Qué trae cada edition. Es el único lugar que las conoce a todas: el resto del
@@ -17,6 +18,8 @@ export const EDITIONS: Record<EditionId, Edition> = {
     ownShell: false,
     modulesOff: [],
     organizerDatabase: true,
+    words: DEFAULT_WORDS,
+    newEvent: {},
   },
   expo: {
     name: 'Expo',
@@ -30,6 +33,16 @@ export const EDITIONS: Record<EditionId, Edition> = {
     ownShell: true,
     modulesOff: ['workboard', 'raffles', 'folders'],
     organizerDatabase: false,
+    words: {
+      organizer: 'expositor',
+      organizers: 'expositores',
+      team: 'mi equipo',
+      doorScan: 'acreditar',
+      doorTitle: 'acreditar',
+      sales: 'registrados',
+      profile: 'perfil',
+    },
+    newEvent: { allowContactScan: true },
   },
   fiestas: {
     name: 'Fiestas',
@@ -38,6 +51,8 @@ export const EDITIONS: Record<EditionId, Edition> = {
     ownShell: false,
     modulesOff: [],
     organizerDatabase: true,
+    words: DEFAULT_WORDS,
+    newEvent: {},
   },
   simplificado: {
     name: 'Simplificado',
@@ -46,6 +61,8 @@ export const EDITIONS: Record<EditionId, Edition> = {
     ownShell: false,
     modulesOff: [],
     organizerDatabase: true,
+    words: DEFAULT_WORDS,
+    newEvent: {},
   },
   egresados: {
     name: 'Egresados',
@@ -54,6 +71,8 @@ export const EDITIONS: Record<EditionId, Edition> = {
     ownShell: false,
     modulesOff: [],
     organizerDatabase: true,
+    words: DEFAULT_WORDS,
+    newEvent: {},
   },
 };
 

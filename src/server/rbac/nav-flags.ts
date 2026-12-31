@@ -18,3 +18,14 @@ export async function getNavFlags(
       : false;
   return { contacts };
 }
+
+/**
+ * Quién usa el armazón propio de la edition: el organizador. Quien además
+ * maneja los eventos sigue con el panel, salvo que agende contactos.
+ */
+export function usesOrganizerShell(access: UserAccess, { contacts }: NavFlags) {
+  return (
+    hasPermission(access.permissions, 'organizer:act') &&
+    (contacts === true || !hasPermission(access.permissions, 'events:read'))
+  );
+}

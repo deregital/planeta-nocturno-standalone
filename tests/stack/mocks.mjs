@@ -832,6 +832,9 @@ function proxyToNext(req, res, host) {
     {
       host: '127.0.0.1',
       port: NEXT_PORT,
+      // Una conexión por pedido: Next cierra las ociosas y reusar una justo
+      // en ese momento devolvía un 502 que no es de la app.
+      agent: false,
       method: req.method,
       path: req.url,
       headers: {

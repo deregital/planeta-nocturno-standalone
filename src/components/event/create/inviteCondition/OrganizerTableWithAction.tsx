@@ -3,6 +3,7 @@ import { TrashIcon } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
+import { useWords } from '@/components/instance/Word';
 import { DataTable } from '@/components/common/DataTable';
 import { SortableColumnHeader } from '@/components/common/table/SortableColumnHeader';
 import { Button } from '@/components/ui/button';
@@ -296,6 +297,7 @@ export function OrganizerTableWithAction({
   updateOrganizerNumber: EventOrganizersState['updateOrganizerNumber'];
   deleteOrganizer: EventOrganizersState['deleteOrganizer'];
 }) {
+  const words = useWords();
   const { data: deliveredCounts = {}, isSuccess: deliveredLoaded } =
     trpc.events.getOrganizerDeliveredTicketCounts.useQuery(
       { eventId: eventId! },
@@ -426,7 +428,7 @@ export function OrganizerTableWithAction({
       <DataTable
         disableExport
         fullWidth={false}
-        noResultsPlaceholder={'No seleccionaste ningún organizador'}
+        noResultsPlaceholder={`No seleccionaste ningún ${words.organizer}`}
         divClassName='mx-0! w-full! max-w-full! rounded-tr-none rounded-tl-none sm:rounded-tl-md'
         columns={memoizedColumns}
         data={tableData}

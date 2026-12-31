@@ -5,6 +5,7 @@ import posthog from 'posthog-js';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 
+import { useWords, Word } from '@/components/instance/Word';
 import { useCreateEventStore } from '@/app/(backoffice)/admin/event/create/provider';
 import GoBack from '@/components/common/GoBack';
 import { EventGeneralInformation } from '@/components/event/create/EventGeneralInformation';
@@ -26,6 +27,7 @@ export default function Client({
 }: {
   event: RouterOutputs['events']['getBySlug'];
 }) {
+  const words = useWords();
   const router = useRouter();
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -179,7 +181,7 @@ export default function Client({
 
     if (event.inviteCondition === 'INVITATION' && organizers.length === 0) {
       setError({
-        general: 'Debe agregar al menos un organizador para el evento.',
+        general: `Debe agregar al menos un ${words.organizer} para el evento.`,
       });
       setIsSubmitting(false);
       return;
@@ -236,7 +238,9 @@ export default function Client({
       <EventGeneralInformation action='EDIT' externalErrors={error} />
       {event.inviteCondition !== 'SIMPLE' && (
         <section className='my-4'>
-          <h3 className='text-2xl text-accent font-bold'>Organizadores</h3>
+          <h3 className='text-2xl text-accent font-bold'>
+            <Word of='organizers' capital />
+          </h3>
           <EventOrganizers type={event.inviteCondition} />
         </section>
       )}

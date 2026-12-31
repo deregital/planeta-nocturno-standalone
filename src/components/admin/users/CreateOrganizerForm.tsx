@@ -4,6 +4,7 @@ import { Plus } from 'lucide-react';
 import { useSession } from 'next-auth/react';
 import React, { useActionState, useEffect, useState } from 'react';
 
+import { useWords, Word } from '@/components/instance/Word';
 import { createOrganizer } from '@/app/(backoffice)/admin/users/create/actions';
 import { CredentialsModal } from '@/components/admin/users/CredentialsModal';
 import {
@@ -34,6 +35,7 @@ export function CreateOrganizerForm({
 }) {
   const isControlled = openProp !== undefined;
   const session = useSession();
+  const words = useWords();
   const canReadAllOrganizers = useCan('organizers:read_all');
   const [state, formAction, isPending] = useActionState(createOrganizer, {});
   const [internalOpen, setInternalOpen] = useState(false);
@@ -73,18 +75,20 @@ export function CreateOrganizerForm({
           <DialogTrigger asChild>
             {children ?? (
               <Button className='w-fit'>
-                <Plus /> Nuevo organizador
+                <Plus /> Nuevo <Word of='organizer' />
               </Button>
             )}
           </DialogTrigger>
         )}
         <DialogContent
           aria-describedby={undefined}
-          title='Crear organizador'
+          title={`Crear ${words.organizer}`}
           onClick={(e) => e.stopPropagation()}
         >
           <DialogHeader>
-            <DialogTitle>Crear organizador</DialogTitle>
+            <DialogTitle>
+              Crear <Word of='organizer' />
+            </DialogTitle>
           </DialogHeader>
           <OrganizerForm
             type='CREATE'

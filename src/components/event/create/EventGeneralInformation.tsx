@@ -6,6 +6,7 @@ import { useCallback, useRef, useState } from 'react';
 import Resizer from 'react-image-file-resizer';
 import { toast } from 'sonner';
 
+import { Word } from '@/components/instance/Word';
 import { useCreateEventStore } from '@/app/(backoffice)/admin/event/create/provider';
 import { SelectableComboBox } from '@/components/admin/SelectableComboBox';
 import EventCategoryModal from '@/components/category/EventCategoryModal';
@@ -918,13 +919,13 @@ export function EventGeneralInformation({
                 />
                 <span className='flex flex-col gap-0.5'>
                   <span className='text-sm text-accent-dark'>
-                    Permitir que los organizadores agenden contactos escaneando
-                    el ticket
+                    Permitir que los <Word of='organizers' /> agenden contactos
+                    escaneando el ticket
                   </span>
                   <span className='text-xs text-accent-dark/70'>
-                    Para ferias y exposiciones: el organizador escanea el ticket
-                    en su stand y le queda la persona en &quot;Contactos&quot;.
-                    No registra el ingreso.
+                    Para ferias y exposiciones: el <Word of='organizer' />{' '}
+                    escanea el ticket en su stand y le queda la persona en
+                    &quot;Contactos&quot;. No registra el ingreso.
                   </span>
                 </span>
               </label>

@@ -1,5 +1,6 @@
 import { ScanHeart, ScanQrCode, Ticket } from 'lucide-react';
 
+import { Word } from '@/components/instance/Word';
 import { Separator } from '@/components/ui/separator';
 import { formatCount, formatShare } from '@/lib/night-stats';
 import { type EventTicketSummary } from '@/server/services/eventTicketSummary';
@@ -67,8 +68,9 @@ export function QuantityTicketsEmitted({
             <div className='flex flex-row items-center gap-x-2'>
               <ScanHeart className='shrink-0' />
               <p>
-                Organizadores que ingresaron: {formatCount(organizers.entered)}{' '}
-                de {formatCount(organizers.valid)} (
+                <Word of='organizers' capital /> que ingresaron:{' '}
+                {formatCount(organizers.entered)} de{' '}
+                {formatCount(organizers.valid)} (
                 {formatShare(organizers.entered, organizers.valid)})
               </p>
             </div>

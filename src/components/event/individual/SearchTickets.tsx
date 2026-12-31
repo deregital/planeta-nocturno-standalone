@@ -3,6 +3,8 @@
 import { ChevronDown, Search } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import { capitalize } from '@/editions/words';
+import { useWords } from '@/components/instance/Word';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -66,19 +68,19 @@ function getAvailableFields(scope: TicketScope) {
   return SEARCH_FIELDS;
 }
 
-function getPlaceholder(scope: TicketScope) {
+function getPlaceholder(scope: TicketScope, organizer: string) {
   if (scope === 'own') {
     return 'Buscar por ID, nombre, DNI, email o teléfono...';
   }
-  return 'Buscar por ID, nombre, DNI, email, teléfono u organizador...';
+  const or = organizer.startsWith('o') ? 'u' : 'o';
+  return `Buscar por ID, nombre, DNI, email, teléfono ${or} ${organizer}...`;
 }
 
 interface SearchTicketsProps {
   tickets: RouterOutputs['emittedTickets']['getByEventId'] | undefined;
   onFilteredTicketsChange: (
     filteredTickets:
-      | RouterOutputs['emittedTickets']['getByEventId']
-      | undefined,
+      RouterOutputs['emittedTickets']['getByEventId'] | undefined,
   ) => void;
   scope: TicketScope;
   externalSearchValue?: string;
@@ -94,6 +96,7 @@ export function SearchTickets({
   externalFilterInvitedByIds,
   onClearOrganizerFilter,
 }: SearchTicketsProps) {
+  const words = useWords();
   const availableFields = useMemo(() => getAvailableFields(scope), [scope]);
   const availableFieldIds = useMemo(
     () => availableFields.map((field) => field.id),
@@ -205,7 +208,7 @@ export function SearchTickets({
         <Search className='pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-gray-400' />
         <Input
           ref={inputRef}
-          placeholder={getPlaceholder(scope)}
+          placeholder={getPlaceholder(scope, words.organizer)}
           value={searchTerm}
           onChange={(e) => handleSearchChange(e.target.value)}
           className='rounded-r-none pl-10'
@@ -243,7 +246,9 @@ export function SearchTickets({
                   onClick={() => handleToggleField(field.id)}
                 >
                   <Checkbox checked={checked} className='pointer-events-none' />
-                  {field.label}
+                  {field.id === 'invitedBy'
+                    ? capitalize(words.organizer)
+                    : field.label}
                 </DropdownMenuItem>
               );
             })}

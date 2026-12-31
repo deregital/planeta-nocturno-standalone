@@ -15,6 +15,7 @@ import {
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 
+import { Word } from '@/components/instance/Word';
 import { CreateOrganizerForm } from '@/components/admin/users/CreateOrganizerForm';
 import { DataTable } from '@/components/common/DataTable';
 import { SendToWorkboardDialog } from '@/components/marketing/SendToWorkboardDialog';
@@ -414,7 +415,9 @@ export const emittedBuyerColumns: StrictColumnDef<EmittedBuyerTableWithId>[] = [
                 }}
               >
                 <div className='flex justify-between gap-2 w-full cursor-pointer'>
-                  <span>Hacer organizador</span>
+                  <span>
+                    Hacer <Word of='organizer' />
+                  </span>
                   <UserPlusIcon />
                 </div>
               </DropdownMenuItem>

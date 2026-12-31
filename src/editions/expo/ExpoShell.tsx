@@ -7,6 +7,7 @@ import { usePathname } from 'next/navigation';
 import { useEffect } from 'react';
 
 import { useInstance } from '@/components/instance/InstanceProvider';
+import { usePermissions } from '@/components/rbac/PermissionsProvider';
 import { closeMyQr, openMyQr, useMyQrOpen } from '@/editions/expo/my-qr-url';
 import { MAIN_TABS, PROFILE_TAB } from '@/editions/expo/tabs';
 import { type EditionShellProps } from '@/editions/shells';
@@ -37,6 +38,8 @@ export default function ExpoShell({
 }: EditionShellProps) {
   const { name } = useInstance();
   const qrOpen = useMyQrOpen();
+  const { navFlags } = usePermissions();
+  const tabs = MAIN_TABS.filter((tab) => !tab.contacts || navFlags.contacts);
 
   usePostHogIdentify({
     id: auth.user.id,
@@ -63,10 +66,9 @@ export default function ExpoShell({
         </Link>
         <nav
           aria-label='Principal'
-          // eslint-disable-next-line mobile/no-overflowing-classes -- cinco ítems fijos y cortos: 72px cada uno a 360px
-          className='fixed inset-x-0 bottom-0 z-30 grid h-[calc(4rem+env(safe-area-inset-bottom))] grid-cols-5 border-t border-neutral-900/10 bg-white pb-[env(safe-area-inset-bottom)] md:static md:flex md:h-auto md:gap-1 md:border-0 md:bg-transparent md:pb-0'
+          className='fixed inset-x-0 bottom-0 z-30 grid h-[calc(4rem+env(safe-area-inset-bottom))] auto-cols-fr grid-flow-col border-t border-neutral-900/10 bg-white pb-[env(safe-area-inset-bottom)] md:static md:flex md:h-auto md:gap-1 md:border-0 md:bg-transparent md:pb-0'
         >
-          {MAIN_TABS.map((tab) => (
+          {tabs.map((tab) => (
             <TabLink key={tab.href} tab={tab} qrOpen={qrOpen} />
           ))}
           <button
