@@ -121,10 +121,11 @@ export async function entrar(
   page: Page,
   username: string,
   tenant: TenantKey = 'prueba',
+  password = seed().password,
 ) {
   await page.goto(`${tenantUrl(tenant)}/login`);
   await page.getByPlaceholder('Nombre de usuario').fill(username);
-  await page.getByPlaceholder('Contraseña').fill(seed().password);
+  await page.getByPlaceholder('Contraseña').fill(password);
   await page.getByRole('button', { name: 'Iniciar sesión' }).click();
   await expect(page).not.toHaveURL(/\/login/, { timeout: 30_000 });
 }

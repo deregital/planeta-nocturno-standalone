@@ -21,16 +21,13 @@ type BackofficeRoute = {
   anyOf: readonly TenantPermission[];
   /** Además del permiso, hace falta este dato del usuario (ver `NavFlags`). */
   requires?: keyof NavFlags;
-  /** No se muestra si el usuario tiene este dato. */
-  hiddenBy?: keyof NavFlags;
 };
 
 /**
  * Datos del usuario, aparte de los permisos, que deciden si se ve una ruta.
  * - `contacts`: organiza algún evento con "agendar contactos" (o ya agendó).
- * - `databaseHidden`: es organizador en una edition que no le da "Base de datos".
  */
-export type NavFlags = { contacts?: boolean; databaseHidden?: boolean };
+export type NavFlags = { contacts?: boolean };
 
 /** Menú del backoffice, en orden: la primera ruta visible es la de inicio. */
 export const BACKOFFICE_ROUTES: readonly BackofficeRoute[] = [
@@ -59,7 +56,6 @@ export const BACKOFFICE_ROUTES: readonly BackofficeRoute[] = [
     href: '/admin/database',
     title: 'Base de Datos',
     anyOf: ['database:read'],
-    hiddenBy: 'databaseHidden',
   },
   {
     href: WORKBOARD_PATH as Route,
@@ -109,8 +105,7 @@ export function getVisibleRoutes(
   return BACKOFFICE_ROUTES.filter(
     (route) =>
       hasAnyPermission(permissions, route.anyOf) &&
-      (!route.requires || flags[route.requires] === true) &&
-      !(route.hiddenBy && flags[route.hiddenBy]),
+      (!route.requires || flags[route.requires] === true),
   );
 }
 

@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 
 import { PermissionMatrix } from '@/components/rbac/PermissionMatrix';
 import { usePermissions } from '@/components/rbac/PermissionsProvider';
+import { useOfferedPermissions } from '@/components/rbac/useOfferedPermissions';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -34,6 +35,7 @@ export default function RoleForm({
 }) {
   const router = useRouter();
   const { can } = usePermissions();
+  const offered = useOfferedPermissions();
 
   const [name, setName] = useState(initialValues?.name ?? '');
   const [description, setDescription] = useState(
@@ -140,6 +142,7 @@ export default function RoleForm({
           selected={selected}
           onChange={setSelected}
           canGrant={canGrant}
+          offered={offered}
         />
       </fieldset>
 

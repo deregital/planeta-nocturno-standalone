@@ -229,7 +229,9 @@ async function main() {
         : null,
       headers: new Headers(),
       getAccess: () =>
-        user ? (access ??= loadUserAccess(db, user.id)) : Promise.resolve(null),
+        user
+          ? (access ??= loadUserAccess(db, user.id, 'todo'))
+          : Promise.resolve(null),
     } as never);
   };
   const anon = callerFor(null);
@@ -1836,7 +1838,7 @@ async function main() {
       const name = `rol-orga-${Date.now()}`;
       try {
         const jefe = callerFor('jefe');
-        const jefeAccess = await loadUserAccess(db, jefeId);
+        const jefeAccess = await loadUserAccess(db, jefeId, 'todo');
         assert(
           !jefeAccess?.permissions.includes(extra),
           `el jefe del seed ya tiene ${extra}: la prueba no prueba nada`,

@@ -1,5 +1,7 @@
 import 'server-only';
 
+import type { EditionId } from '@/editions/types';
+
 import { TRPCError } from '@trpc/server';
 import { eq } from 'drizzle-orm';
 
@@ -23,6 +25,7 @@ import {
 
 type RbacContext = {
   db: Db;
+  instance: { edition: EditionId };
   session: { user: { id: string } };
   access: UserAccess;
   can: (permission: TenantPermission) => boolean;
@@ -62,7 +65,9 @@ function forbidden(message: string) {
 
 /**
  * Nadie puede otorgar un permiso de acceso que no tiene. Las capacidades
- * (p. ej. vender como organizador) no dan acceso por sí solas.
+ * (p. ej. vender como organizador) no dan acceso por sí solas. Compara roles
+ * completos: si contara lo que apaga la edition, un administrador no podría
+ * editar a sus propios usuarios.
  */
 export function canGrantPermission(
   actor: UserAccess,
@@ -70,7 +75,7 @@ export function canGrantPermission(
 ) {
   if (isHiddenPermission(permission)) return false;
   return (
-    hasPermission(actor.permissions, permission) || isCapability(permission)
+    hasPermission(actor.rolePermissions, permission) || isCapability(permission)
   );
 }
 
@@ -189,8 +194,12 @@ export async function assertCanManageUser(
     });
   }
 
-  const targetAccess = await loadUserAccess(ctx.db, target.id);
-  const targetPermissions = targetAccess?.permissions ?? [];
+  const targetAccess = await loadUserAccess(
+    ctx.db,
+    target.id,
+    ctx.instance.edition,
+  );
+  const targetPermissions = targetAccess?.rolePermissions ?? [];
   const kind = getUserKind(targetPermissions);
 
   if (!ctx.can(getManagePermission(kind, action))) {

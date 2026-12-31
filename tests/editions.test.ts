@@ -9,12 +9,22 @@ import { EDITIONS, parseEdition } from '@/editions/registry';
 import { routeByEdition } from '@/editions/route-request';
 import { resolveEditionRoute } from '@/editions/routing';
 import { type Edition, EDITION_IDS } from '@/editions/types';
+import {
+  getEffectivePermissions,
+  mergeRolePermissions,
+} from '@/lib/rbac/modules';
+import {
+  ALL_ACCESS_PERMISSIONS,
+  SYSTEM_ROLE_PERMISSIONS,
+  TENANT_PERMISSIONS,
+} from '@/lib/rbac/permissions';
 
 const PRUEBA: Edition = {
   name: 'Prueba',
   screensFolder: 'expo',
   screens: ['/', '/organization/contacts', '/event/[slug]'],
   ownShell: false,
+  modulesOff: [],
   organizerDatabase: true,
 };
 
@@ -30,6 +40,7 @@ test('`todo` no reemplaza ninguna pantalla', () => {
   assert.deepEqual(EDITIONS.todo.screens, []);
   assert.equal(EDITIONS.todo.ownShell, false);
   assert.equal(EDITIONS.todo.organizerDatabase, true);
+  assert.deepEqual(EDITIONS.todo.modulesOff, []);
 });
 
 test('sólo cambian las pantallas declaradas', () => {
@@ -111,4 +122,87 @@ test('la regla de ESLint conoce a todas las editions', async () => {
   const { EDITION_FOLDERS } =
     await import('../eslint/rules/edition-isolation.mjs');
   assert.deepEqual(EDITION_FOLDERS, [...EDITION_IDS]);
+});
+
+test('`todo` no le saca permisos a ningún rol', () => {
+  for (const permissions of [
+    TENANT_PERMISSIONS,
+    ...Object.values(SYSTEM_ROLE_PERMISSIONS),
+  ]) {
+    assert.deepEqual(
+      getEffectivePermissions(permissions, EDITIONS.todo),
+      permissions,
+    );
+  }
+});
+
+test('Expo apaga mesa de trabajo, sorteos y carpetas, y nada más', () => {
+  const expo = getEffectivePermissions(ALL_ACCESS_PERMISSIONS, EDITIONS.expo);
+  assert.deepEqual(
+    ALL_ACCESS_PERMISSIONS.filter((permission) => !expo.includes(permission)),
+    [
+      'events:folders_read',
+      'events:folders_read_all',
+      'events:folders',
+      'tickets:raffle',
+      'marketing:read',
+      'marketing:update',
+      'marketing:configure',
+    ],
+  );
+});
+
+test('en Expo el expositor no tiene base de datos; quien ve toda, sí', () => {
+  const { ORGANIZER } = SYSTEM_ROLE_PERMISSIONS;
+  assert.ok(ORGANIZER.includes('database:read'));
+  assert.deepEqual(
+    getEffectivePermissions(ORGANIZER, EDITIONS.expo),
+    ORGANIZER.filter((permission) => permission !== 'database:read'),
+  );
+  assert.ok(
+    getEffectivePermissions(
+      [...ORGANIZER, 'database:read_all'],
+      EDITIONS.expo,
+    ).includes('database:read'),
+  );
+});
+
+test('guardar un rol en Expo conserva lo que no se ve', () => {
+  const current = [
+    'events:read',
+    'events:folders_read',
+    'tickets:read',
+    'tickets:raffle',
+  ] as const;
+
+  // Sin tocar nada, y sumando un permiso.
+  assert.deepEqual(
+    mergeRolePermissions(
+      ['events:read', 'tickets:read', 'tickets:resend'],
+      current,
+      EDITIONS.expo,
+    ),
+    [
+      'events:read',
+      'events:folders_read',
+      'tickets:read',
+      'tickets:resend',
+      'tickets:raffle',
+    ],
+  );
+  // Sacar "Ver eventos" se lleva las carpetas: no puede volver por ellas.
+  assert.deepEqual(
+    mergeRolePermissions(['tickets:read'], current, EDITIONS.expo),
+    ['tickets:read', 'tickets:raffle'],
+  );
+  // Lo apagado no se puede sumar.
+  assert.deepEqual(
+    mergeRolePermissions(['marketing:read'], current, EDITIONS.expo),
+    [],
+  );
+  // En `todo` se guarda lo elegido, sin arrastrar nada.
+  assert.deepEqual(
+    mergeRolePermissions(['tickets:read'], current, EDITIONS.todo),
+    ['tickets:read'],
+  );
 });

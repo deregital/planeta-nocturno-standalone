@@ -9,6 +9,7 @@ import DeleteRoleButton from '@/app/(backoffice)/admin/roles/delete-button';
 import ImportRoleDialog from '@/app/(backoffice)/admin/roles/import-dialog';
 import { Can } from '@/components/rbac/Can';
 import { usePermissions } from '@/components/rbac/PermissionsProvider';
+import { useOfferedPermissions } from '@/components/rbac/useOfferedPermissions';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -30,8 +31,6 @@ import { type RouterOutputs } from '@/server/routers/app';
 
 type Role = RouterOutputs['accessRole']['list'][number];
 
-const permissionGroups = groupPermissionsByModule();
-
 const CAPABILITY_BADGES: { permission: TenantPermission; label: string }[] = [
   { permission: 'organizer:team', label: 'Jefe de organizadores' },
   { permission: 'organizer:act', label: 'Actúa como organizador' },
@@ -50,6 +49,7 @@ function getCapabilityLabels(permissions: readonly TenantPermission[]) {
 
 export default function Client({ roles }: { roles: Role[] }) {
   const { can } = usePermissions();
+  const permissionGroups = groupPermissionsByModule(useOfferedPermissions());
   const canUpdate = can('roles:update');
   const canDelete = can('roles:delete');
 

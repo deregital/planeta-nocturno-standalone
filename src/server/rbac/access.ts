@@ -1,6 +1,7 @@
 import 'server-only';
 
 import type { TenantRole } from '@/lib/auth/roles';
+import type { EditionId } from '@/editions/types';
 
 import { eq, ne } from 'drizzle-orm';
 
@@ -11,6 +12,8 @@ import {
   accessRolePermission,
   user as userTable,
 } from '@/drizzle/schema';
+import { EDITIONS } from '@/editions/registry';
+import { getEffectivePermissions } from '@/lib/rbac/modules';
 import {
   ALL_ACCESS_PERMISSIONS,
   hasAnyPermission,
@@ -40,12 +43,16 @@ export type UserAccess = {
     name: string;
     isSystem: boolean;
   } | null;
+  /** Lo que puede hacer: los del rol menos lo que apaga la edition. */
   permissions: TenantPermission[];
+  /** Los del rol, completos: sólo para comparar un usuario con otro. */
+  rolePermissions: TenantPermission[];
 };
 
 export async function loadUserAccess(
   db: Db,
   userId: string,
+  edition: EditionId,
 ): Promise<UserAccess | null> {
   const row = await db.query.user.findFirst({
     where: eq(userTable.id, userId),
@@ -63,15 +70,19 @@ export async function loadUserAccess(
   if (!row) return null;
 
   const role = row.accessRole;
-  if (!role) return { userId, accessRole: null, permissions: [] };
+  if (!role) {
+    return { userId, accessRole: null, permissions: [], rolePermissions: [] };
+  }
 
+  const rolePermissions = resolveRolePermissions(
+    role,
+    role.accessRolePermissions.map((item) => item.permission),
+  );
   return {
     userId,
     accessRole: { id: role.id, name: role.name, isSystem: role.isSystem },
-    permissions: resolveRolePermissions(
-      role,
-      role.accessRolePermissions.map((item) => item.permission),
-    ),
+    permissions: getEffectivePermissions(rolePermissions, EDITIONS[edition]),
+    rolePermissions,
   };
 }
 

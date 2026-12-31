@@ -1,3 +1,5 @@
+import type { EditionId } from '@/editions/types';
+
 import { TRPCError } from '@trpc/server';
 import { count, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -9,12 +11,15 @@ import {
   accessRolePermission,
   user as userTable,
 } from '@/drizzle/schema';
+import { EDITIONS } from '@/editions/registry';
+import { isPermissionOffered, mergeRolePermissions } from '@/lib/rbac/modules';
 import {
   deriveLegacyRole,
   isHiddenPermission,
   normalizePermissions,
   SYSTEM_ACCESS_ROLE_IDS,
   TENANT_ROLES,
+  type TenantPermission,
 } from '@/lib/rbac/permissions';
 import { loadRolesWithPermissions } from '@/server/rbac/access';
 import {
@@ -106,8 +111,25 @@ async function listRoles(db: Db) {
     });
 }
 
+/** El rol como se ve en la edition: sin los permisos de lo que tiene apagado. */
+function toOfferedRole<T extends { permissions: TenantPermission[] }>(
+  role: T,
+  edition: EditionId,
+): T {
+  return {
+    ...role,
+    permissions: role.permissions.filter((permission) =>
+      isPermissionOffered(permission, EDITIONS[edition]),
+    ),
+  };
+}
+
 export const accessRoleRouter = router({
-  list: permissionProcedure('roles:read').query(({ ctx }) => listRoles(ctx.db)),
+  list: permissionProcedure('roles:read').query(async ({ ctx }) =>
+    (await listRoles(ctx.db)).map((role) =>
+      toOfferedRole(role, ctx.instance.edition),
+    ),
+  ),
 
   getById: permissionProcedure('roles:read')
     .input(z.uuid())
@@ -119,7 +141,7 @@ export const accessRoleRouter = router({
           message: 'Rol no encontrado',
         });
       }
-      return role;
+      return toOfferedRole(role, ctx.instance.edition);
     }),
 
   /** Roles que el usuario actual puede asignar al crear o editar usuarios. */
@@ -181,7 +203,11 @@ export const accessRoleRouter = router({
   create: permissionProcedure('roles:create')
     .input(roleFieldsSchema)
     .mutation(async ({ ctx, input }) => {
-      const permissions = toGrantablePermissions(input.permissions);
+      const permissions = mergeRolePermissions(
+        toGrantablePermissions(input.permissions),
+        [],
+        EDITIONS[ctx.instance.edition],
+      );
 
       if (!canGrantPermissions(ctx.access, permissions)) {
         throw forbidden('No podés otorgar permisos que no tenés');
@@ -235,7 +261,11 @@ export const accessRoleRouter = router({
         );
       }
 
-      const permissions = toGrantablePermissions(input.permissions);
+      const permissions = mergeRolePermissions(
+        toGrantablePermissions(input.permissions),
+        current.permissions,
+        EDITIONS[ctx.instance.edition],
+      );
       const added = permissions.filter(
         (permission) => !current.permissions.includes(permission),
       );

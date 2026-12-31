@@ -158,8 +158,8 @@ Después se sumaron Escanear, Invitar y Mi QR, con la misma idea: la lógica se 
 - Mi QR no es una ruta: se abre sobre la pantalla actual (`?mi-qr`) sin pedirle nada al servidor.
 - Perfil es el quinto ítem de la barra: datos propios, links, otras secciones (si tiene) y cerrar
   sesión. No hay otro menú.
-- El organizador de Expo no ve Base de datos: ni en el menú ni por URL (`organizerDatabase` en el
-  registro). La API todavía le responde lo suyo; se cierra con la etapa 2.
+- El organizador de Expo no ve Base de datos: ni en el menú, ni por URL, ni en la API
+  (`organizerDatabase` en el registro).
 - Falta porque la función no existe: equipo del expositor, dictar la nota, informe de cierre.
 - El detalle del evento (`/organization/event/[slug]`) sigue con el diseño anterior.
 
@@ -170,6 +170,9 @@ por edition, diccionario.
 
 **Listo cuando:** en una plataforma `expo` de prueba, un módulo apagado no aparece en el menú, su
 página redirige y su API responde prohibido; al volver a `todo`, reaparece con los mismos permisos.
+
+Hecho en Expo: apaga Mesa de Trabajo, sorteos y carpetas (`modulesOff` en el registro,
+`src/lib/rbac/modules.ts`). Las otras editions siguen con todo hasta su etapa.
 
 ### Etapa 3: kit y Expo (piloto)
 

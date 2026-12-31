@@ -116,7 +116,7 @@ function callerFor(db: Db, instance: ResolvedInstance, user: CreatedUser) {
       },
     },
     headers: new Headers(),
-    getAccess: () => (access ??= loadUserAccess(db, user.id)),
+    getAccess: () => (access ??= loadUserAccess(db, user.id, 'todo')),
   } as never);
 }
 

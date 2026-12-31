@@ -26,6 +26,11 @@ Elegidos por uso real en PostHog (60 días al 8/11/2026, sin productoras de prue
 | `gestion` (×2)     | Emisión manual → mail, lista del evento, Excel y base de clientes · alta de un usuario de control, se lo suma al evento, escanea y no ve el resto                                                                                                                        | base de clientes 22 productoras, panel del evento 20, usuarios 16         |
 | `marketing`        | De la base de clientes a la Mesa de Trabajo, y desde el celular arrastrar a otra etapa, volver y dejar una nota                                                                                                                                                                  | flujo nuevo                                                               |
 
+Después corre `expo/`: pasa la misma plataforma a la edition Expo, prueba lo que cambia
+(expositor, módulos apagados, roles) y la vuelve a `todo`. Suma ~30 s de espera, porque la
+plataforma se guarda ese tiempo en memoria. Para correr sólo eso, con la edition ya puesta:
+`npm run test:e2e -- --no-deps --project=expo`.
+
 Al final, `chequeo.teardown.ts` corre `tests/stack/check.mjs` sobre toda la corrida:
 grupos pagos sin entradas, sobreventa, escaneos dobles, pagos de Mercado Pago que no
 quedaron en la base, compras sin mail y errores del servidor. Sólo cuenta lo nuevo: lo

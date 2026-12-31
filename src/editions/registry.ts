@@ -15,6 +15,7 @@ export const EDITIONS: Record<EditionId, Edition> = {
     screensFolder: null,
     screens: [],
     ownShell: false,
+    modulesOff: [],
     organizerDatabase: true,
   },
   expo: {
@@ -27,6 +28,7 @@ export const EDITIONS: Record<EditionId, Edition> = {
       '/profile',
     ],
     ownShell: true,
+    modulesOff: ['workboard', 'raffles', 'folders'],
     organizerDatabase: false,
   },
   fiestas: {
@@ -34,6 +36,7 @@ export const EDITIONS: Record<EditionId, Edition> = {
     screensFolder: 'fiestas',
     screens: [],
     ownShell: false,
+    modulesOff: [],
     organizerDatabase: true,
   },
   simplificado: {
@@ -41,6 +44,7 @@ export const EDITIONS: Record<EditionId, Edition> = {
     screensFolder: 'fiestas',
     screens: [],
     ownShell: false,
+    modulesOff: [],
     organizerDatabase: true,
   },
   egresados: {
@@ -48,6 +52,7 @@ export const EDITIONS: Record<EditionId, Edition> = {
     screensFolder: 'egresados',
     screens: [],
     ownShell: false,
+    modulesOff: [],
     organizerDatabase: true,
   },
 };

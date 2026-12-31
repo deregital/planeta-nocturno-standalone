@@ -22,8 +22,8 @@ export const getCurrentAccess = cache(async (): Promise<UserAccess | null> => {
   const session = await auth();
   if (!session || session.user.role === 'CONTROL_ADMIN') return null;
 
-  const { db } = await getCurrentRequestContext();
-  return loadUserAccess(db, session.user.id);
+  const { db, instance } = await getCurrentRequestContext();
+  return loadUserAccess(db, session.user.id, instance.edition);
 });
 
 export async function requireAccess(): Promise<UserAccess> {

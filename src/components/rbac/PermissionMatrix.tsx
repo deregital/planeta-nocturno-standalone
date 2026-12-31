@@ -14,8 +14,6 @@ import {
 } from '@/lib/rbac/permissions';
 import { cn } from '@/lib/utils';
 
-const permissionGroups = groupPermissionsByModule();
-
 /**
  * Permisos de un rol de plataforma agrupados por módulo, con interruptores.
  * Activar un permiso activa sus ancestros; desactivarlo apaga sus descendientes.
@@ -24,13 +22,20 @@ export function PermissionMatrix({
   selected,
   onChange,
   canGrant = () => true,
+  offered,
 }: {
   selected: TenantPermission[];
   onChange: (next: TenantPermission[]) => void;
   /** Un permiso no otorgable queda deshabilitado si no está activo. */
   canGrant?: (permission: TenantPermission) => boolean;
+  /** Permisos que se muestran. Sin esto, todos. */
+  offered?: readonly TenantPermission[];
 }) {
   const selectedSet = useMemo(() => new Set(selected), [selected]);
+  const permissionGroups = useMemo(
+    () => groupPermissionsByModule(offered),
+    [offered],
+  );
 
   function handleToggleModule(
     permissions: TenantPermission[],

@@ -37,6 +37,19 @@ export default defineConfig({
       testMatch: /golden\/.*\.spec\.ts/,
       dependencies: ['preparar'],
     },
+    // La edition Expo, en la misma plataforma: por eso va después.
+    {
+      name: 'expo-prender',
+      testMatch: /expo\/encender\.setup\.ts/,
+      dependencies: ['golden'],
+      teardown: 'expo-apagar',
+    },
+    {
+      name: 'expo',
+      testMatch: /expo\/.*\.spec\.ts/,
+      dependencies: ['expo-prender'],
+    },
+    { name: 'expo-apagar', testMatch: /expo\/apagar\.teardown\.ts/ },
     // Corre al final: invariantes de las bases, pagos contra mails y errores
     // del servidor de toda la corrida (tests/stack/check.mjs).
     { name: 'chequeo', testMatch: /chequeo\.teardown\.ts/ },

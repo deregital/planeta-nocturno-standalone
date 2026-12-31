@@ -37,14 +37,13 @@ export function PermissionsProvider({
 }) {
   // Del servidor llega un objeto nuevo en cada render: se compara por valor.
   const contacts = navFlags.contacts === true;
-  const databaseHidden = navFlags.databaseHidden === true;
   const value = useMemo(
     () => ({
       roleName,
       permissions: new Set(permissions),
-      navFlags: { contacts, databaseHidden },
+      navFlags: { contacts },
     }),
-    [roleName, permissions, contacts, databaseHidden],
+    [roleName, permissions, contacts],
   );
 
   return (

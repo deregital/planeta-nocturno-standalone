@@ -22,18 +22,7 @@ export function handleError(error: {
 
   const messageString = Array.isArray(message) ? message[0] : message;
   const errorCode = statusCode as
-    | 200
-    | 400
-    | 401
-    | 403
-    | 404
-    | 408
-    | 409
-    | 412
-    | 413
-    | 405
-    | 499
-    | 500;
+    200 | 400 | 401 | 403 | 404 | 408 | 409 | 412 | 413 | 405 | 499 | 500;
 
   if (errorCode === 200) {
     return;
@@ -72,7 +61,11 @@ export const createTRPCContext = async (opts: { headers: Headers }) => {
     if (!session?.user || session.user.role === 'CONTROL_ADMIN') {
       return Promise.resolve(null);
     }
-    accessPromise ??= loadUserAccess(requestContext.db, session.user.id);
+    accessPromise ??= loadUserAccess(
+      requestContext.db,
+      session.user.id,
+      requestContext.instance.edition,
+    );
     return accessPromise;
   };
 

@@ -1,9 +1,7 @@
 // Edition Expo: el expositor abre sus contactos desde el celular, con la barra
-// de abajo, escanea, invita y muestra su QR. Prende la edition en la
-// plataforma sembrada sólo mientras corre este archivo:
-// el único usuario que agenda contactos ahí es orga3.
+// de abajo, escanea, invita y muestra su QR. La edition la
+// prende `encender.setup.ts`. El único usuario que agenda contactos ahí es orga3.
 import { type Page } from '@playwright/test';
-import { Client } from 'pg';
 import QRCode from 'qrcode';
 
 import {
@@ -20,30 +18,14 @@ import {
   tenantUrl,
 } from '@tests/e2e/support/stack';
 
-async function setEdition(edition: string) {
-  const control = new Client({
-    connectionString: process.env.CONTROL_DATABASE_URL,
-  });
-  await control.connect();
-  await control.query(`UPDATE tenants SET edition = $1 WHERE slug = 'prueba'`, [
-    edition,
-  ]);
-  await control.end();
-}
-
-// La plataforma se guarda 30 segundos en memoria: se recarga hasta verla.
 async function abrirContactos(page: Page) {
-  await expect(async () => {
-    await page.goto(`${tenantUrl()}/organization/contacts`);
-    await expect(
-      page.getByRole('heading', { name: 'Contactos', exact: true }),
-    ).toBeVisible({ timeout: 3_000 });
-  }).toPass({ timeout: 60_000 });
+  await page.goto(`${tenantUrl()}/organization/contacts`);
+  await expect(
+    page.getByRole('heading', { name: 'Contactos', exact: true }),
+  ).toBeVisible();
 }
 
 test.describe.configure({ mode: 'serial' });
-test.beforeAll(() => setEdition('expo'));
-test.afterAll(() => setEdition('todo'));
 
 test('Expo: contactos con barra inferior, nota, QR y permisos', async ({
   abrir,

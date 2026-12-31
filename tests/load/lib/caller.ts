@@ -64,6 +64,8 @@ export function callerFor(db: Db, user: SessionUser | null = null) {
     headers: new Headers(),
     // Igual que createTRPCContext: permisos del rol de acceso, cargados una vez.
     getAccess: () =>
-      user ? (access ??= loadUserAccess(db, user.id)) : Promise.resolve(null),
+      user
+        ? (access ??= loadUserAccess(db, user.id, 'todo'))
+        : Promise.resolve(null),
   } as never);
 }

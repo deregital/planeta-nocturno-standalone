@@ -1,3 +1,5 @@
+import type { ModuleId } from '@/lib/rbac/modules';
+
 /** Las ediciones que existen. Los ids se guardan en la base de control. */
 export const EDITION_IDS = [
   'todo',
@@ -29,6 +31,11 @@ export type Edition = {
    * la barra y el menú de siempre.
    */
   ownShell: boolean;
+  /**
+   * Módulos que no usa: no están en el menú, por URL ni en la API. Los roles
+   * guardan sus permisos, así que al cambiar de edition reaparecen.
+   */
+  modulesOff: readonly ModuleId[];
   /** Si un organizador ve "Base de datos" con las personas que trajo. */
   organizerDatabase: boolean;
 };
