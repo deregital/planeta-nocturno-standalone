@@ -231,13 +231,6 @@ test('Expo: invita con su link y con una invitación de una persona', async ({
   expect(mensaje).toContain(
     `${tenantUrl()}/event/${conLink.slug}?organizer=${orga.code}`,
   );
-  // El mismo link que da el detalle del evento.
-  await page.getByRole('link', { name: /Detalle del evento/ }).click();
-  await page.getByRole('button', { name: 'Ver código QR del evento' }).click();
-  await expect(
-    page.getByRole('dialog').getByText(mensaje.slice(mensaje.indexOf('http'))),
-  ).toBeVisible();
-
   // Los que vinieron salen de la misma cuenta que "Mis invitados".
   await page.goto(`${tenantUrl()}/organization?evento=${conCodigos.slug}`);
   await expect(

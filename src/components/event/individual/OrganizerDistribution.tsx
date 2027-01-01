@@ -236,22 +236,32 @@ function OrganizerDistributionDialogBody({
 
 export function OrganizerDistribution({
   event,
+  onClose,
 }: {
   event: NonNullable<EventForDistribution>;
+  /** Con esto se abre solo, sin botón: lo muestra la pantalla que lo pide. */
+  onClose?: () => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(onClose !== undefined);
+
+  function changeOpen(next: boolean) {
+    setOpen(next);
+    if (!next) onClose?.();
+  }
 
   if (event.inviteCondition !== 'INVITATION') {
     return null;
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button variant='outline'>
-          Redistribuir tickets <Ticket />
-        </Button>
-      </DialogTrigger>
+    <Dialog open={open} onOpenChange={changeOpen}>
+      {!onClose && (
+        <DialogTrigger asChild>
+          <Button variant='outline'>
+            Redistribuir tickets <Ticket />
+          </Button>
+        </DialogTrigger>
+      )}
       <DialogContent className='flex flex-col sm:max-w-2xl md:max-w-3xl lg:max-w-4xl'>
         <DialogHeader>
           <DialogTitle>Redistribuir tickets</DialogTitle>
@@ -259,7 +269,7 @@ export function OrganizerDistribution({
         {open && (
           <OrganizerDistributionDialogBody
             event={event}
-            onSuccess={() => setOpen(false)}
+            onSuccess={() => changeOpen(false)}
           />
         )}
       </DialogContent>

@@ -28,6 +28,7 @@ export const EDITIONS: Record<EditionId, Edition> = {
       '/organization',
       '/organization/contacts',
       '/organization/contacts/scan',
+      '/organization/event/[slug]',
       '/profile',
     ],
     ownShell: true,

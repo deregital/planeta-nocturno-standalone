@@ -19,7 +19,6 @@ import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 
 import { useWords, Word } from '@/components/instance/Word';
-import { downloadTicket } from '@/app/(backoffice)/admin/event/[slug]/actions';
 import { DeleteTicketDialog } from '@/components/event/individual/ticketsTable/DeleteTicketDialog';
 import { TicketEntryTimeCell } from '@/components/event/individual/ticketsTable/TicketEntryTimeCell';
 import { usePermissions } from '@/components/rbac/PermissionsProvider';
@@ -42,6 +41,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { VirtualizedCombobox } from '@/components/ui/virtualized-combobox';
+import { downloadTicketPdf } from '@/features/tickets/download-ticket-pdf';
 import { formatDateOnly, tryDateOnlyToLocalDate } from '@/lib/date-only';
 import { formatZonedDateTime } from '@/lib/format-date';
 import { cn } from '@/lib/utils';
@@ -849,40 +849,9 @@ export function generateTicketColumns({
                     onClick={async () => {
                       if (isDownloading) return;
                       setIsDownloading(true);
-                      toast.loading('Descargando ticket...', {
-                        id: `downloading-ticket-${ticket.id}`,
-                      });
-                      try {
-                        const result = await downloadTicket(ticket.id);
-                        if (result?.base64) {
-                          const byteCharacters = atob(result.base64);
-                          const byteNumbers = new Array(byteCharacters.length);
-                          for (let i = 0; i < byteCharacters.length; i++) {
-                            byteNumbers[i] = byteCharacters.charCodeAt(i);
-                          }
-                          const blob = new Blob([new Uint8Array(byteNumbers)], {
-                            type: 'application/pdf',
-                          });
-                          const url = URL.createObjectURL(blob);
-
-                          const a = document.createElement('a');
-                          a.href = url;
-                          a.download = `Ticket-${ticket.fullName}.pdf`;
-                          document.body.appendChild(a);
-                          a.click();
-                          document.body.removeChild(a);
-
-                          URL.revokeObjectURL(url);
-                          setOpen(false);
-                        } else {
-                          toast.error('Error al descargar ticket');
-                        }
-                      } catch {
-                        toast.error('Error al descargar ticket');
-                      } finally {
-                        setIsDownloading(false);
-                        toast.dismiss(`downloading-ticket-${ticket.id}`);
-                      }
+                      const downloaded = await downloadTicketPdf(ticket);
+                      setIsDownloading(false);
+                      if (downloaded) setOpen(false);
                     }}
                   >
                     Descargar

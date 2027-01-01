@@ -20,12 +20,12 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useMyGuests } from '@/features/guests/useMyGuests';
 import { formatZonedDateTime } from '@/lib/format-date';
 import {
   countGuests,
   enteredPercent,
   groupGuests,
-  isEntryWindowLive,
   matchesFilter,
   matchesSearch,
   sortGuests,
@@ -34,12 +34,10 @@ import {
   type GuestFilter,
 } from '@/lib/my-guests';
 import { cn } from '@/lib/utils';
-import { trpc } from '@/server/trpc/client';
 
 const TIME_ZONE = 'America/Argentina/Buenos_Aires';
 /** Con más invitados que esto aparece el buscador. */
 const SEARCH_FROM = 8;
-const REFRESH_MS = 30_000;
 /** Invitados (o integrantes del equipo) por página: la lista no empuja lo de abajo. */
 const PAGE_SIZE = 10;
 const LIST_ID = 'my-guests-list';
@@ -302,16 +300,7 @@ export function MyGuests({
   eventId: string;
   isTeamLead: boolean;
 }) {
-  const { data, isLoading, isError } = trpc.organizer.getMyGuests.useQuery(
-    eventId,
-    {
-      // Durante el evento se actualiza solo; antes y después no cambia.
-      refetchInterval: (query) =>
-        query.state.data && isEntryWindowLive(query.state.data.entryWindow)
-          ? REFRESH_MS
-          : false,
-    },
-  );
+  const { data, isLoading, isError } = useMyGuests(eventId);
   const [filter, setFilter] = useState<GuestFilter>('all');
   const [search, setSearch] = useState('');
   const [openGroups, setOpenGroups] = useState<string[]>([]);

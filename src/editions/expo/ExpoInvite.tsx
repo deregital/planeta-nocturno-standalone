@@ -5,7 +5,7 @@ import { type Route } from 'next';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { type ReactNode, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 
 import { WhatsApp } from '@/components/icons/WhatsApp';
@@ -20,19 +20,16 @@ import {
   CARD_CLASS,
   ExpoPage,
   ICON_BUTTON_CLASS,
+  Notice,
   PRIMARY_BUTTON_CLASS,
 } from '@/editions/expo/ui';
+import { useMyGuests } from '@/features/guests/useMyGuests';
 import {
   type InvitationCode,
   useInvitationCodes,
 } from '@/features/invitations/useInvitationCodes';
-import {
-  countGuests,
-  enteredPercent,
-  isEntryWindowLive,
-} from '@/lib/my-guests';
+import { countGuests, enteredPercent } from '@/lib/my-guests';
 import { cn } from '@/lib/utils';
-import { trpc } from '@/server/trpc/client';
 
 const LinkQr = dynamic(() => import('@/editions/expo/LinkQr'), {
   loading: () => <div className='size-52 max-w-full' />,
@@ -126,7 +123,7 @@ export function ExpoInvite({
             Detalle del evento
           </span>
           <span className='text-[13px] leading-4 text-neutral-600'>
-            Tus invitados con nombre y todo lo demás
+            Quién se registró y quién vino, con nombre
           </span>
         </span>
         <ChevronRight
@@ -240,16 +237,9 @@ function ShareCodes({
   );
 }
 
-const REFRESH_MS = 30_000;
-
 /** Cuántos sacaron su ticket y cuántos vinieron: las cuentas de "Mis invitados". */
 function GuestsSummary({ eventId }: { eventId: string }) {
-  const { data, isError } = trpc.organizer.getMyGuests.useQuery(eventId, {
-    refetchInterval: (query) =>
-      query.state.data && isEntryWindowLive(query.state.data.entryWindow)
-        ? REFRESH_MS
-        : false,
-  });
+  const { data, isError } = useMyGuests(eventId);
   const count = useMemo(() => (data ? countGuests(data.guests) : null), [data]);
   if (isError) {
     return <Notice>No pudimos cargar tus invitados.</Notice>;
@@ -307,18 +297,5 @@ function Stat({
         {extra && <span className='text-[15px] text-neutral-600'>{extra}</span>}
       </dd>
     </div>
-  );
-}
-
-function Notice({ children }: { children: ReactNode }) {
-  return (
-    <p
-      className={cn(
-        CARD_CLASS,
-        'px-4 py-6 text-center text-[15px] text-neutral-600',
-      )}
-    >
-      {children}
-    </p>
   );
 }

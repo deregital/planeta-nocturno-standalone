@@ -3,7 +3,8 @@
 Un solo sistema (datos, API, pagos, puerta, mails) con varias ediciones. Cada edition define sus
 módulos, palabras, menú, inicio y pantallas. Todas usan el mismo kit visual.
 
-Estado: etapa 1 y rol expositor de Expo (Contactos, Escanear, Invitar, Mi QR, Perfil) hechos, sin publicar. Sigue la etapa 2.
+Estado: hechas, sin publicar, la etapa 1, la 2 en Expo y el rol expositor (Contactos, Escanear, Invitar,
+Mi QR, Perfil y detalle del evento). Sigue el resto de la etapa 3.
 
 ## Decisiones
 
@@ -161,7 +162,13 @@ Después se sumaron Escanear, Invitar y Mi QR, con la misma idea: la lógica se 
 - El organizador de Expo no ve Base de datos: ni en el menú, ni por URL, ni en la API
   (`organizerDatabase` en el registro).
 - Falta porque la función no existe: equipo del expositor, dictar la nota, informe de cierre.
-- El detalle del evento (`/organization/event/[slug]`) sigue con el diseño anterior.
+- El detalle del evento (`/organization/event/[slug]`) abre en la lista de invitados. Al tocar uno se
+  ve su ficha: teléfono, mail, DNI, reenviar y descargar el ticket. Según el evento suma Links (uno por
+  tipo de ticket), Invitaciones y, para el jefe, Equipo. Baja 364 KB; el de siempre, 811.
+- La lista sólo trae nombres. Los datos se piden al abrir una ficha o bajar el Excel.
+- El reparto de invitaciones abre el diálogo de siempre, todavía con el diseño anterior.
+- No pasaron del detalle anterior: el Excel de los códigos, los tickets del propio equipo que veía el
+  jefe, y cambiar de organizador, escanear a mano o borrar un ticket (están en el panel de eventos).
 
 ### Etapa 2: módulos, menú y palabras
 

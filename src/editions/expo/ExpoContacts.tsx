@@ -1,6 +1,6 @@
 'use client';
 
-import { Download, Mail, Search } from 'lucide-react';
+import { Download, Mail } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { type ReactNode, useEffect, useState } from 'react';
 import { toast } from 'sonner';
@@ -21,6 +21,7 @@ import {
   CARD_CLASS,
   ExpoPage,
   ICON_BUTTON_CLASS,
+  SearchBox,
   SECONDARY_BUTTON_CLASS,
 } from '@/editions/expo/ui';
 import {
@@ -91,19 +92,14 @@ export function ExpoContacts() {
 
       <div className='flex flex-col gap-2 sm:flex-row'>
         <div className='flex min-w-0 flex-1 items-center gap-2'>
-          <label className='flex h-11 min-w-0 flex-1 items-center gap-2 rounded-[10px] border border-neutral-900/15 bg-white px-3 text-neutral-600 focus-within:border-button'>
-            <Search className='size-[18px] shrink-0' strokeWidth={1.5} />
-            <input
-              value={search}
-              onChange={(event) => {
-                setSearch(event.target.value);
-                setVisible(PAGE_SIZE);
-              }}
-              placeholder='Buscar'
-              aria-label='Buscar por nombre'
-              className='min-w-0 flex-1 bg-transparent text-[17px] text-neutral-900 outline-none'
-            />
-          </label>
+          <SearchBox
+            value={search}
+            onChange={(value) => {
+              setSearch(value);
+              setVisible(PAGE_SIZE);
+            }}
+            label='Buscar por nombre'
+          />
           <button
             type='button'
             aria-label='Descargar Excel'
