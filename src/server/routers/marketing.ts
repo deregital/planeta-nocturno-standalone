@@ -4,11 +4,12 @@ import { logger } from '@/server/observability/logger';
 import {
   addContactsSchema,
   addNoteSchema,
+  archivedInputSchema,
   assignContactsSchema,
   boardInputSchema,
+  contactIdsInputSchema,
   groupNameSchema,
   moveContactsSchema,
-  removeContactsSchema,
   saveStagesSchema,
   setContactsGroupSchema,
   stageContactIdsSchema,
@@ -17,10 +18,12 @@ import {
 import {
   addContacts,
   addNote,
+  archiveContacts,
   assignContacts,
   createGroup,
   deleteGroup,
   deleteNote,
+  getArchived,
   getBoard,
   getContact,
   getStageContactIds,
@@ -31,6 +34,7 @@ import {
   moveContacts,
   removeContacts,
   renameGroup,
+  restoreContacts,
   saveStages,
   saveWhatsappMessage,
   setContactsGroup,
@@ -59,6 +63,11 @@ export const marketingRouter = router({
   stageContactIds: updateProcedure
     .input(stageContactIdsSchema)
     .query(({ ctx, input }) => getStageContactIds(ctx.db, input)),
+
+  /** Archivados, del más nuevo al más viejo y de a tandas. */
+  archived: readProcedure
+    .input(archivedInputSchema)
+    .query(({ ctx, input }) => getArchived(ctx.db, input)),
 
   /** null si alguien lo quitó del tablero. */
   contact: readProcedure
@@ -99,8 +108,26 @@ export const marketingRouter = router({
       }),
     })),
 
+  archive: updateProcedure
+    .input(contactIdsInputSchema)
+    .mutation(async ({ ctx, input }) => ({
+      archived: await archiveContacts(ctx.db, {
+        ...input,
+        authorId: ctx.session.user.id,
+      }),
+    })),
+
+  restore: updateProcedure
+    .input(contactIdsInputSchema)
+    .mutation(async ({ ctx, input }) => ({
+      restored: await restoreContacts(ctx.db, {
+        ...input,
+        authorId: ctx.session.user.id,
+      }),
+    })),
+
   remove: updateProcedure
-    .input(removeContactsSchema)
+    .input(contactIdsInputSchema)
     .mutation(async ({ ctx, input }) => {
       const removed = await removeContacts(ctx.db, input.ids);
       logger.info('Marketing contacts removed', {

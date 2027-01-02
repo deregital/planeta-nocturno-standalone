@@ -2,7 +2,14 @@
 
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
-import { ArrowRight, ExternalLink, Loader2, Trash2 } from 'lucide-react';
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowRight,
+  ExternalLink,
+  Loader2,
+  Trash2,
+} from 'lucide-react';
 import { type Route } from 'next';
 import Link from 'next/link';
 import { useState } from 'react';
@@ -10,7 +17,6 @@ import { toast } from 'sonner';
 
 import BuyerLinks from '@/components/database/BuyerLinks';
 import { AssigneeSelect } from '@/components/marketing/AssigneeSelect';
-import { type Board } from '@/components/marketing/ContactCard';
 import { GroupChips } from '@/components/marketing/GroupChips';
 import { StageSelect } from '@/components/marketing/StageSelect';
 import { useCan } from '@/components/rbac/PermissionsProvider';
@@ -45,6 +51,7 @@ function NoteForm({ contactId }: { contactId: string }) {
       await Promise.all([
         utils.marketing.contact.invalidate(contactId),
         utils.marketing.board.invalidate(),
+        utils.marketing.archived.invalidate(),
       ]);
     },
     onError: (error) => toast.error(error.message),
@@ -91,6 +98,7 @@ function Activity({
       await Promise.all([
         utils.marketing.contact.invalidate(contact.id),
         utils.marketing.board.invalidate(),
+        utils.marketing.archived.invalidate(),
       ]);
     },
     onError: (error) => toast.error(error.message),
@@ -141,6 +149,12 @@ function Activity({
               )}
             </p>
           )}
+          {item.kind === 'archived' && <p>Se archivó</p>}
+          {item.kind === 'restored' && (
+            <p className='break-words'>
+              Volvió al tablero en <strong>{item.toStage}</strong>
+            </p>
+          )}
           {item.kind === 'added' && (
             <p className='break-words'>
               Entró al tablero en <strong>{item.toStage}</strong>
@@ -163,17 +177,22 @@ export function ContactDialog({
   onClose,
   onMove,
   onAssign,
+  onArchive,
+  onRestore,
   onRemove,
   onSetGroup,
 }: {
   contactId: string | null;
-  board: Board;
+  board: RouterOutputs['marketing']['options'];
   whatsappMessage: string;
   onClose: () => void;
-  onMove: (ids: string[], stageId: string) => Promise<void>;
-  onAssign: (ids: string[], assigneeId: string | null) => Promise<void>;
+  /** Estos cuatro, sólo desde el tablero: un archivado no se mueve. */
+  onMove?: (ids: string[], stageId: string) => Promise<void>;
+  onAssign?: (ids: string[], assigneeId: string | null) => Promise<void>;
+  onArchive?: (ids: string[]) => Promise<void>;
+  onRestore: (ids: string[]) => Promise<void>;
   onRemove: (ids: string[]) => void;
-  onSetGroup: (
+  onSetGroup?: (
     ids: string[],
     groupId: string,
     assigned: boolean,
@@ -188,7 +207,10 @@ export function ContactDialog({
   );
   const [busy, setBusy] = useState(false);
 
-  const run = async (work: () => Promise<void>) => {
+  // Archivado se lee y se le dejan notas; para trabajarlo, vuelve al tablero.
+  const canWork = canUpdate && !contact?.archivedAt;
+
+  const run = async (work: () => Promise<void> | undefined) => {
     if (!contactId) return;
     setBusy(true);
     try {
@@ -214,7 +236,7 @@ export function ContactDialog({
               ? `DNI ${contact.dni} · ${contact.mail}`
               : isLoading
                 ? 'Cargando…'
-                : 'Este contacto ya no está en el tablero.'}
+                : 'Este contacto ya no existe.'}
           </DialogDescription>
         </DialogHeader>
 
@@ -245,15 +267,33 @@ export function ContactDialog({
               )}
             </div>
 
+            {contact.archivedAt && (
+              <div className='bg-accent-ultra-light flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-md p-3'>
+                <p className='text-accent min-w-0 text-sm'>
+                  Archivado el {formatMoment(contact.archivedAt)}
+                </p>
+                {canUpdate && (
+                  <Button
+                    variant='outline'
+                    size='sm'
+                    loading={busy}
+                    onClick={() => void run(() => onRestore([contact.id]))}
+                  >
+                    <ArchiveRestore /> Devolver al tablero
+                  </Button>
+                )}
+              </div>
+            )}
+
             <section className='flex min-w-0 flex-col gap-2'>
               <h3 className='text-accent-dark font-semibold'>Etapa</h3>
               <StageSelect
                 stages={board.stages}
                 value={contact.stageId}
                 label='Etapa del contacto'
-                disabled={!canUpdate || busy}
+                disabled={!canWork || busy}
                 onChange={(stageId) =>
-                  void run(() => onMove([contact.id], stageId))
+                  void run(() => onMove?.([contact.id], stageId))
                 }
               />
             </section>
@@ -264,22 +304,24 @@ export function ContactDialog({
                 members={board.members}
                 value={contact.assigneeId}
                 label='Responsable del contacto'
-                disabled={!canUpdate || busy}
+                disabled={!canWork || busy}
                 onChange={(assigneeId) =>
-                  void run(() => onAssign([contact.id], assigneeId))
+                  void run(() => onAssign?.([contact.id], assigneeId))
                 }
               />
             </section>
 
             <section className='flex min-w-0 flex-col gap-2'>
               <h3 className='text-accent-dark font-semibold'>Grupos</h3>
-              {canUpdate ? (
+              {canWork ? (
                 <GroupChips
                   groups={board.groups}
                   selectedIds={contact.groupIds}
                   disabled={busy}
                   onToggle={(groupId, assigned) =>
-                    void run(() => onSetGroup([contact.id], groupId, assigned))
+                    void run(() =>
+                      onSetGroup?.([contact.id], groupId, assigned),
+                    )
                   }
                 />
               ) : (
@@ -337,13 +379,22 @@ export function ContactDialog({
             </section>
 
             {canUpdate && (
-              <Button
-                variant='destructiveGhost'
-                className='self-start'
-                onClick={() => onRemove([contact.id])}
-              >
-                <Trash2 /> Quitar del tablero
-              </Button>
+              <div className='flex flex-wrap gap-2'>
+                {canWork && (
+                  <Button
+                    variant='outline'
+                    onClick={() => void onArchive?.([contact.id])}
+                  >
+                    <Archive /> Archivar
+                  </Button>
+                )}
+                <Button
+                  variant='destructiveGhost'
+                  onClick={() => onRemove([contact.id])}
+                >
+                  <Trash2 /> Eliminar
+                </Button>
+              </div>
             )}
           </div>
         )}

@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  type CollisionDetection,
   DndContext,
   DragOverlay,
   type DragStartEvent,
@@ -12,7 +13,14 @@ import {
   useSensor,
   useSensors,
 } from '@dnd-kit/core';
-import { Columns3, MessageSquareText, Tags, Trash2, X } from 'lucide-react';
+import {
+  Archive,
+  Columns3,
+  MessageSquareText,
+  Tags,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { type Route } from 'next';
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -24,9 +32,11 @@ import {
   type Board,
   type BoardContact,
 } from '@/components/marketing/ContactCard';
+import { BoardFilters } from '@/components/marketing/BoardFilters';
 import { ContactDialog } from '@/components/marketing/ContactDialog';
 import { GroupChips } from '@/components/marketing/GroupChips';
 import { GroupsDialog } from '@/components/marketing/GroupsDialog';
+import { RemoveContactsDialog } from '@/components/marketing/RemoveContactsDialog';
 import { STAGE_COLOR_CLASSES } from '@/components/marketing/stage-colors';
 import { StagesDialog } from '@/components/marketing/StagesDialog';
 import { StageSelect } from '@/components/marketing/StageSelect';
@@ -42,30 +52,21 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import {
+  ARCHIVED_PATH,
   BOARD_REFRESH_DELAY_MS,
   CARDS_PER_STAGE,
   MAX_CARDS_PER_STAGE,
   moveContactsInBoard,
-  NO_ASSIGNEE,
+  plural,
+  removeContactsFromBoard,
   WORKBOARD_NAME,
 } from '@/lib/marketing/workboard';
 import { cn } from '@/lib/utils';
 import { trpc } from '@/server/trpc/client';
 
-const ALL = 'all';
 const NO_IDS: readonly string[] = [];
 const MOVE_TOAST_ID = 'workboard-move';
-const plural = (count: number, one: string, many: string) =>
-  `${count.toLocaleString('es-AR')} ${count === 1 ? one : many}`;
 
 function StageColumn({
   stage,
@@ -154,6 +155,7 @@ function StageColumn({
 const EDGE_SCROLL = { threshold: { x: 0.05, y: 0.1 }, acceleration: 6 };
 
 const DOCK_PREFIX = 'dock:';
+const ARCHIVE_ID = 'archive';
 
 /** Una etapa donde soltar en el celular, mientras se arrastra. */
 function DockStage({
@@ -187,6 +189,30 @@ function DockStage({
   );
 }
 
+/** Dónde soltar para archivar, mientras se arrastra. */
+function ArchiveTarget({ className }: { className?: string }) {
+  const { setNodeRef, isOver } = useDroppable({ id: ARCHIVE_ID });
+  return (
+    <div
+      ref={setNodeRef}
+      className={cn(
+        'border-stroke text-accent flex min-h-12 min-w-0 items-center justify-center gap-2 rounded-md border border-dashed bg-white px-2 text-sm font-medium transition-colors',
+        isOver && 'border-accent bg-accent text-on-accent',
+        className,
+      )}
+    >
+      <Archive className='size-4 shrink-0' /> Archivar
+    </div>
+  );
+}
+
+/** El de archivar flota sobre las columnas: si el mouse está ahí, gana. */
+const archiveFirst: CollisionDetection = (args) => {
+  const hits = pointerWithin(args);
+  const archive = hits.find((hit) => hit.id === ARCHIVE_ID);
+  return archive ? [archive] : hits;
+};
+
 /** La tarjeta tapa la etapa que está debajo del dedo: su nombre va acá. */
 function DockTitle({ stages }: { stages: Board['stages'] }) {
   const { over } = useDndContext();
@@ -195,8 +221,27 @@ function DockTitle({ stages }: { stages: Board['stages'] }) {
   );
   return (
     <p className='text-accent truncate text-center text-sm font-semibold'>
-      {target ? `Pasar a ${target.name}` : 'Soltá en una etapa'}
+      {over?.id === ARCHIVE_ID
+        ? 'Archivar'
+        : target
+          ? `Pasar a ${target.name}`
+          : 'Soltá en una etapa'}
     </p>
+  );
+}
+
+/** En el celular: en la barra de arriba no entra otro botón. */
+function ArchivedLink({ className }: { className?: string }) {
+  return (
+    <Link
+      href={ARCHIVED_PATH as Route}
+      className={cn(
+        'text-accent inline-flex min-h-8 shrink-0 items-center gap-1 font-medium underline',
+        className,
+      )}
+    >
+      <Archive className='size-3.5' /> Archivados
+    </Link>
   );
 }
 
@@ -333,43 +378,53 @@ export function Workboard({
     }, BOARD_REFRESH_DELAY_MS);
   };
 
+  /** Muestra el cambio sin esperar al servidor. */
+  const showChange = async (change: (current: Board) => Board) => {
+    pendingMoves.current += 1;
+    movesUnrefreshed.current = true;
+    clearTimeout(refreshTimer.current);
+    await utils.marketing.board.cancel();
+    utils.marketing.board.setData(input, (current) =>
+      current ? change(current) : current,
+    );
+  };
+  const settleChange = async () => {
+    pendingMoves.current -= 1;
+    if (pendingMoves.current > 0) return;
+    // Con otro filtro, o al volver a la pantalla, no sirve lo que había.
+    await utils.marketing.board.invalidate(undefined, { refetchType: 'none' });
+    refreshWhenIdle();
+  };
+
   const move = trpc.marketing.move.useMutation({
     // De a uno y en orden: dos movimientos de la misma tarjeta a la vez podían
     // llegar al revés y dejarla en la etapa equivocada.
     scope: { id: 'workboard-move' },
-    onMutate: async ({ ids, stageId }) => {
-      pendingMoves.current += 1;
-      movesUnrefreshed.current = true;
-      clearTimeout(refreshTimer.current);
-      await utils.marketing.board.cancel();
-      utils.marketing.board.setData(input, (current) =>
-        current
-          ? moveContactsInBoard(current, ids, stageId, new Date().toISOString())
-          : current,
-      );
-    },
+    onMutate: ({ ids, stageId }) =>
+      showChange((current) =>
+        moveContactsInBoard(current, ids, stageId, new Date().toISOString()),
+      ),
+    onError: (error) => toast.error(error.message),
+    onSettled: settleChange,
+  });
+  const archive = trpc.marketing.archive.useMutation({
+    scope: { id: 'workboard-move' },
+    onMutate: ({ ids }) =>
+      showChange((current) => removeContactsFromBoard(current, ids)),
     onError: (error) => toast.error(error.message),
     onSettled: async () => {
-      pendingMoves.current -= 1;
-      if (pendingMoves.current > 0) return;
-      // Con otro filtro, o al volver a la pantalla, no sirve lo que había.
-      await utils.marketing.board.invalidate(undefined, {
-        refetchType: 'none',
-      });
-      refreshWhenIdle();
+      await utils.marketing.archived.invalidate();
+      await settleChange();
     },
   });
-  const remove = trpc.marketing.remove.useMutation({
-    onSuccess: async ({ removed }) => {
-      toast.success(
-        `${plural(removed, 'contacto quitado', 'contactos quitados')} del tablero`,
-      );
-      setRemovingIds(NO_IDS);
-      setOpenContactId(null);
-      clearSelection();
-      await refreshAfterChange();
-    },
+  const restore = trpc.marketing.restore.useMutation({
+    scope: { id: 'workboard-move' },
     onError: (error) => toast.error(error.message),
+    onSettled: () =>
+      Promise.all([
+        refreshAfterChange(),
+        utils.marketing.archived.invalidate(),
+      ]),
   });
   const setGroup = trpc.marketing.setGroup.useMutation({
     onError: (error) => toast.error(error.message),
@@ -429,6 +484,26 @@ export function Workboard({
                 onClick: () => move.mutate({ ids, stageId: origin }),
               }
             : undefined,
+      },
+    );
+  };
+
+  const archiveAll = async (ids: string[]) => {
+    const contact = board.contacts.find((item) => item.id === ids[0]);
+    setOpenContactId(null);
+    clearSelection();
+    try {
+      await archive.mutateAsync({ ids });
+    } catch {
+      return; // onError ya avisó
+    }
+    toast.success(
+      ids.length === 1 && contact
+        ? `Archivaste a ${contact.fullName}`
+        : plural(ids.length, 'contacto archivado', 'contactos archivados'),
+      {
+        id: MOVE_TOAST_ID,
+        action: { label: 'Deshacer', onClick: () => restore.mutate({ ids }) },
       },
     );
   };
@@ -545,6 +620,11 @@ export function Workboard({
             <MessageSquareText />{' '}
             <span className='hidden sm:inline'>Mi mensaje</span>
           </Button>
+          <Button variant='outline' className='hidden md:inline-flex' asChild>
+            <Link href={ARCHIVED_PATH as Route}>
+              <Archive /> Archivados
+            </Link>
+          </Button>
           {canUpdate && (
             <Button
               variant='outline'
@@ -576,6 +656,7 @@ export function Workboard({
             Elegí a las personas en la Base de Datos y mandalas acá para seguir
             a quién contactaste, quién respondió y qué dijo.
           </p>
+          <ArchivedLink className='text-sm md:hidden' />
           {canSeeDatabase && canUpdate && (
             <Button asChild>
               <Link href={'/admin/database' as Route}>
@@ -586,74 +667,16 @@ export function Workboard({
         </div>
       ) : (
         <>
-          {/* En el celular, sin títulos: cada campo ya dice qué filtra. */}
-          <div className='flex min-w-0 flex-wrap items-end gap-2 px-4 md:gap-4'>
-            <div className='min-w-0 basis-full md:w-80 md:basis-auto'>
-              <p className='text-accent hidden truncate text-sm md:block'>
-                Filtrar por nombre, DNI, teléfono, mail o Instagram
-              </p>
-              <Input
-                value={searchText}
-                onChange={(event) => setSearchText(event.target.value)}
-                aria-label='Buscar contactos'
-                placeholder='Nombre, DNI, mail...'
-              />
-            </div>
-            <div className='min-w-0 flex-1 md:w-48 md:flex-none'>
-              <p className='text-accent hidden truncate text-sm md:block'>
-                Filtrar por responsable
-              </p>
-              <Select
-                value={assignee ?? ALL}
-                onValueChange={(value) =>
-                  changeAssignee(value === ALL ? null : value)
-                }
-              >
-                <SelectTrigger
-                  aria-label='Filtrar por responsable'
-                  className='w-full min-w-0'
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={ALL}>Todo el equipo</SelectItem>
-                  {board.members.map((member) => (
-                    <SelectItem key={member.id} value={member.id}>
-                      {member.isMe ? 'Mis contactos' : member.name}
-                    </SelectItem>
-                  ))}
-                  <SelectItem value={NO_ASSIGNEE}>Sin responsable</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            {board.groups.length > 0 && (
-              <div className='min-w-0 flex-1 md:w-48 md:flex-none'>
-                <p className='text-accent hidden truncate text-sm md:block'>
-                  Filtrar por grupo
-                </p>
-                <Select
-                  value={groupId ?? ALL}
-                  onValueChange={(value) =>
-                    changeGroup(value === ALL ? null : value)
-                  }
-                >
-                  <SelectTrigger
-                    aria-label='Filtrar por grupo'
-                    className='w-full min-w-0'
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={ALL}>Todos los grupos</SelectItem>
-                    {board.groups.map((group) => (
-                      <SelectItem key={group.id} value={group.id}>
-                        {group.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
+          <BoardFilters
+            searchText={searchText}
+            onSearchTextChange={setSearchText}
+            assignee={assignee}
+            onAssigneeChange={changeAssignee}
+            groupId={groupId}
+            onGroupChange={changeGroup}
+            members={board.members}
+            groups={board.groups}
+          >
             {/* En el celular la cuenta ya está en cada etapa. */}
             <p
               className='text-accent hidden pb-2 text-sm md:block'
@@ -663,7 +686,7 @@ export function Workboard({
                 ? `${found.toLocaleString('es-AR')} de ${plural(board.total, 'contacto', 'contactos')}`
                 : plural(board.total, 'contacto', 'contactos')}
             </p>
-          </div>
+          </BoardFilters>
 
           {/* En el celular se ve una etapa por vez. */}
           <div
@@ -698,17 +721,18 @@ export function Workboard({
             ))}
           </div>
 
-          {canUpdate && (
-            <p className='text-accent/70 -my-2 px-4 text-xs md:hidden'>
-              Mantené apretada una tarjeta para pasarla de etapa.
+          <div className='-my-2 flex min-w-0 items-center justify-between gap-3 px-4 text-xs md:hidden'>
+            <p className='text-accent/70 min-w-0'>
+              {canUpdate && 'Mantené apretado para mover.'}
             </p>
-          )}
+            <ArchivedLink />
+          </div>
 
           <DndContext
             // Id fijo: el que genera dnd-kit cambia entre servidor y navegador.
             id='workboard'
             sensors={sensors}
-            collisionDetection={pointerWithin}
+            collisionDetection={archiveFirst}
             // En el celular las etapas ya están a mano: que no se corra la página.
             autoScroll={dock === null && EDGE_SCROLL}
             onDragStart={startDrag}
@@ -718,10 +742,12 @@ export function Workboard({
               if (!over) return;
               const id = String(active.id);
               // Arrastrar una de las elegidas las lleva a todas.
-              void moveTo(
-                selected.has(id) ? selectedIds : [id],
-                String(over.id).replace(DOCK_PREFIX, ''),
-              );
+              const ids = selected.has(id) ? selectedIds : [id];
+              if (over.id === ARCHIVE_ID) {
+                void archiveAll(ids);
+                return;
+              }
+              void moveTo(ids, String(over.id).replace(DOCK_PREFIX, ''));
             }}
           >
             <div
@@ -789,8 +815,12 @@ export function Workboard({
                       isCurrent={stage.id === dragged?.stageId}
                     />
                   ))}
+                  <ArchiveTarget className='col-span-full' />
                 </div>
               </div>
+            )}
+            {dragged && !dock && (
+              <ArchiveTarget className='fixed bottom-4 left-1/2 z-40 w-72 -translate-x-1/2 shadow-lg' />
             )}
             <DragOverlay dropAnimation={null}>
               {dragged && (
@@ -857,11 +887,18 @@ export function Workboard({
             <Tags /> <span className='hidden sm:inline'>Agrupar</span>
           </Button>
           <Button
+            variant='outline'
+            aria-label='Archivar'
+            onClick={() => void archiveAll(selectedIds)}
+          >
+            <Archive /> <span className='hidden sm:inline'>Archivar</span>
+          </Button>
+          <Button
             variant='destructiveGhost'
-            aria-label='Quitar'
+            aria-label='Eliminar'
             onClick={() => setRemovingIds(selectedIds)}
           >
-            <Trash2 /> <span className='hidden sm:inline'>Quitar</span>
+            <Trash2 /> <span className='hidden sm:inline'>Eliminar</span>
           </Button>
           <Button
             variant='ghost'
@@ -881,6 +918,10 @@ export function Workboard({
         onClose={() => setOpenContactId(null)}
         onMove={moveTo}
         onAssign={assignTo}
+        onArchive={archiveAll}
+        onRestore={async (ids) => {
+          await restore.mutateAsync({ ids }).catch(() => {}); // onError ya avisó
+        }}
         onRemove={setRemovingIds}
         onSetGroup={async (ids, group, assigned) => {
           await setGroup
@@ -941,41 +982,15 @@ export function Workboard({
         </DialogContent>
       </Dialog>
 
-      <Dialog
-        open={removingIds.length > 0}
-        onOpenChange={(open) =>
-          !open && !remove.isPending && setRemovingIds(NO_IDS)
-        }
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
-              ¿Quitar {plural(removingIds.length, 'contacto', 'contactos')} del
-              tablero?
-            </DialogTitle>
-            <DialogDescription>
-              Se borran sus notas y su historial. Siguen en la Base de Datos y
-              sus tickets no cambian.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              variant='ghost'
-              disabled={remove.isPending}
-              onClick={() => setRemovingIds(NO_IDS)}
-            >
-              Cancelar
-            </Button>
-            <Button
-              variant='destructive'
-              loading={remove.isPending}
-              onClick={() => remove.mutate({ ids: [...removingIds] })}
-            >
-              Quitar
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <RemoveContactsDialog
+        ids={removingIds}
+        onClose={() => setRemovingIds(NO_IDS)}
+        onRemoved={() => {
+          setRemovingIds(NO_IDS);
+          setOpenContactId(null);
+          clearSelection();
+        }}
+      />
     </div>
   );
 }

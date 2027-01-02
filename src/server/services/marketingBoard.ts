@@ -9,6 +9,7 @@ import {
   desc,
   eq,
   inArray,
+  isNotNull,
   isNull,
   or,
   sql,
@@ -30,6 +31,7 @@ import {
   user,
 } from '@/drizzle/schema';
 import {
+  ARCHIVED_PER_PAGE,
   MERGE_MOVES_MINUTES,
   NO_ASSIGNEE,
   toStageColor,
@@ -232,7 +234,9 @@ export async function getBoard(
     })
     .from(marketingContact)
     .leftJoinLateral(latest, sql`true`)
-    .where(filterCondition(filter, latest))
+    .where(
+      and(isNull(marketingContact.archivedAt), filterCondition(filter, latest)),
+    )
     .as('ranked');
 
   // Calificado a mano: sin joins, drizzle escribe "id" a secas y adentro de las
@@ -270,7 +274,8 @@ export async function getBoard(
       .orderBy(asc(ranked.rank)),
     db
       .select({ total: sql<number>`count(*)`.mapWith(Number) })
-      .from(marketingContact),
+      .from(marketingContact)
+      .where(isNull(marketingContact.archivedAt)),
   ]);
 
   const totals = new Map(rows.map((row) => [row.stageId, row.total]));
@@ -302,10 +307,80 @@ export async function getStageContactIds(
     .where(
       and(
         eq(marketingContact.stageId, stageId),
+        isNull(marketingContact.archivedAt),
         filterCondition(filter, latest),
       ),
     );
   return rows.map((row) => row.id);
+}
+
+/**
+ * Una tanda de archivados. Sigue desde el último de la anterior y no por número
+ * de página: la 200 tarda lo mismo que la primera, y si mientras tanto archivan
+ * a alguien no se repite ni se saltea nadie.
+ */
+export async function getArchived(
+  db: Db,
+  {
+    cursor,
+    ...filter
+  }: BoardFilter & { cursor?: { archivedAt: string; id: string } | null },
+) {
+  const latest = latestTicket(db);
+  const condition = filterCondition(filter, latest);
+  // El total sale sólo con la primera tanda, que no cambia entre una y otra. Con
+  // filtro hay que mirarlos a todos: se cuenta en el mismo recorrido.
+  const countInline = !cursor && condition !== undefined;
+  const [rows, counted] = await Promise.all([
+    db
+      .select({
+        id: marketingContact.id,
+        dni: marketingContact.dni,
+        ...personColumns(latest),
+        stageId: marketingContact.stageId,
+        assigneeId: marketingContact.assigneeId,
+        archivedAt: sql<string>`${marketingContact.archivedAt}::text`,
+        lastNote: sql<
+          string | null
+        >`(select left(note, 200) from "marketingActivity" where "contactId" = "marketingContact"."id" and kind = 'note' order by "createdAt" desc limit 1)`,
+        total: countInline
+          ? sql<number>`count(*) over ()`.mapWith(Number)
+          : sql<null>`null`,
+      })
+      .from(marketingContact)
+      .leftJoinLateral(latest, sql`true`)
+      .where(
+        and(
+          isNotNull(marketingContact.archivedAt),
+          condition,
+          cursor
+            ? sql`(${marketingContact.archivedAt}, ${marketingContact.id}) < (${cursor.archivedAt}::timestamptz, ${cursor.id}::uuid)`
+            : undefined,
+        ),
+      )
+      .orderBy(desc(marketingContact.archivedAt), desc(marketingContact.id))
+      .limit(ARCHIVED_PER_PAGE + 1),
+    cursor || countInline
+      ? null
+      : db
+          .select({ total: sql<number>`count(*)`.mapWith(Number) })
+          .from(marketingContact)
+          .where(isNotNull(marketingContact.archivedAt)),
+  ]);
+
+  const contacts = rows
+    .slice(0, ARCHIVED_PER_PAGE)
+    .map(({ total: _total, ...contact }) => contact);
+  const last = contacts.at(-1);
+  return {
+    contacts,
+    /** null después de la primera tanda. */
+    total: countInline ? (rows[0]?.total ?? 0) : (counted?.[0]?.total ?? null),
+    nextCursor:
+      rows.length > ARCHIVED_PER_PAGE && last
+        ? { archivedAt: last.archivedAt, id: last.id }
+        : null,
+  };
 }
 
 /** Detalle: datos, grupos, historial y de qué eventos viene. */
@@ -318,6 +393,7 @@ export async function getContact(db: Db, contactId: string, viewerId: string) {
       ...personColumns(latest),
       stageId: marketingContact.stageId,
       assigneeId: marketingContact.assigneeId,
+      archivedAt: marketingContact.archivedAt,
       createdAt: marketingContact.createdAt,
       groupIds: sql<
         string[]
@@ -391,7 +467,7 @@ async function requireStage(db: Queryable, stageId: string) {
 /**
  * Manda personas de la base de datos al tablero. Las que ya estaban se quedan
  * en su etapa y con su responsable, pero suman los grupos y la nota (y el
- * responsable, si no tenían).
+ * responsable, si no tenían). Las archivadas vuelven, a la etapa elegida.
  */
 export async function addContacts(
   db: Db,
@@ -457,6 +533,14 @@ export async function addContacts(
       returning id
     `);
     const addedIds = added.rows.map((row) => row.id);
+    const buyerDnis = textArray(buyers.map((buyer) => buyer.dni));
+
+    const restored = await restoreInTransaction(
+      tx,
+      sql`contact.dni = any(${buyerDnis})`,
+      authorId,
+      stage.id,
+    );
 
     await tx.execute(sql`
       insert into "marketingActivity" ("contactId", "kind", "toStage", "authorId")
@@ -464,7 +548,7 @@ export async function addContacts(
       from unnest(${uuidArray(addedIds)}) as id
     `);
 
-    const inBoard = sql`"marketingContact" where dni = any(${textArray(buyers.map((buyer) => buyer.dni))})`;
+    const inBoard = sql`"marketingContact" where dni = any(${buyerDnis})`;
     if (groupIds.length > 0) {
       // El join descarta un grupo que hayan eliminado mientras tanto.
       await tx.execute(sql`
@@ -479,7 +563,7 @@ export async function addContacts(
     if (assignee) {
       await assignInTransaction(
         tx,
-        sql`contact.dni = any(${textArray(buyers.map((buyer) => buyer.dni))}) and contact."assigneeId" is null`,
+        sql`contact.dni = any(${buyerDnis}) and contact."assigneeId" is null`,
         assignee,
         authorId,
       );
@@ -495,7 +579,9 @@ export async function addContacts(
 
     return {
       added: addedIds.length,
-      alreadyInBoard: buyers.length - addedIds.length,
+      /** Estaban archivados y volvieron. */
+      restored,
+      alreadyInBoard: buyers.length - addedIds.length - restored,
       stageName: stage.name,
     };
   });
@@ -590,7 +676,8 @@ export function moveContacts(
     const stage = await requireStage(tx, stageId);
     const moved = await moveInTransaction(
       tx,
-      sql`contact.id = any(${uuidArray(ids)})`,
+      // Uno que otra persona archivó mientras tanto se queda como estaba.
+      sql`contact.id = any(${uuidArray(ids)}) and contact."archivedAt" is null`,
       stage,
       authorId,
     );
@@ -637,6 +724,82 @@ export function assignContacts(
       authorId,
     ),
   );
+}
+
+/** Los saca del tablero sin perder etapa, grupos, notas ni historial. */
+export async function archiveContacts(
+  db: Db,
+  { ids, authorId }: { ids: string[]; authorId: string },
+) {
+  const archived = await db.execute(sql`
+    with updated as (
+      update "marketingContact" contact
+      set "archivedAt" = now()
+      where contact.id = any(${uuidArray(ids)}) and contact."archivedAt" is null
+      returning contact.id
+    )
+    insert into "marketingActivity" ("contactId", "kind", "authorId", "createdAt")
+    select id, 'archived', ${authorId}::uuid, now()
+    from updated
+  `);
+  return archived.rowCount ?? 0;
+}
+
+/** Devuelve al tablero los archivados de `which`, a su etapa o a `stageId`. */
+async function restoreInTransaction(
+  tx: Tx,
+  which: SQL,
+  authorId: string,
+  stageId: string | null = null,
+) {
+  const restored = await tx.execute(sql`
+    with updated as (
+      update "marketingContact" contact
+      set "archivedAt" = null,
+        "stageId" = coalesce(${stageId}::uuid, contact."stageId"),
+        -- Primero en su etapa: con cientos de tarjetas, si no, no se encuentra.
+        "stageChangedAt" = now()
+      where ${which} and contact."archivedAt" is not null
+      returning contact.id, contact."stageId"
+    )
+    insert into "marketingActivity" ("contactId", "kind", "toStage", "authorId")
+    select updated.id, 'restored', stage.name, ${authorId}::uuid
+    from updated join "marketingStage" stage on stage.id = updated."stageId"
+  `);
+  return restored.rowCount ?? 0;
+}
+
+export function restoreContacts(
+  db: Db,
+  { ids, authorId }: { ids: string[]; authorId: string },
+) {
+  return db.transaction(async (tx) => {
+    // "Deshacer" enseguida: como si no se hubiera archivado, con su tiempo en la
+    // etapa intacto.
+    const undone = await tx.execute(sql`
+      with target as (
+        select contact.id, contact."archivedAt"
+        from "marketingContact" contact
+        where contact.id = any(${uuidArray(ids)})
+          and contact."archivedAt" > now() - make_interval(mins => ${MERGE_MOVES_MINUTES})
+        for update
+      ), deleted as (
+        delete from "marketingActivity" a using target
+        where a."contactId" = target.id and a.kind = 'archived'
+          and a."authorId" = ${authorId}::uuid
+          and a."createdAt" = target."archivedAt"
+        returning a."contactId"
+      )
+      update "marketingContact" contact set "archivedAt" = null
+      from deleted where contact.id = deleted."contactId"
+    `);
+    const restored = await restoreInTransaction(
+      tx,
+      sql`contact.id = any(${uuidArray(ids)})`,
+      authorId,
+    );
+    return (undone.rowCount ?? 0) + restored;
+  });
 }
 
 /** Los saca del tablero con sus notas. No toca la base de datos ni sus tickets. */

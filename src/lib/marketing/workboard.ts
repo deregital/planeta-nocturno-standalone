@@ -6,6 +6,10 @@
 /** Nombre de la pantalla: cambiarlo acá lo cambia en toda la app. */
 export const WORKBOARD_NAME = 'Mesa de Trabajo';
 export const WORKBOARD_PATH = '/admin/workboard';
+export const ARCHIVED_PATH = '/admin/workboard/archived';
+
+export const plural = (count: number, one: string, many: string) =>
+  `${count.toLocaleString('es-AR')} ${count === 1 ? one : many}`;
 
 export const STAGE_NAME_MAX_LENGTH = 30;
 export const MAX_STAGES = 12;
@@ -23,10 +27,16 @@ export const MAX_CONTACTS_PER_REQUEST = 20_000;
 export const CARDS_PER_STAGE = 100;
 export const MAX_CARDS_PER_STAGE = 1000;
 
+/** Archivados por tanda: la lista crece para siempre y nunca se trae entera. */
+export const ARCHIVED_PER_PAGE = 50;
+
 /** Lo que se espera sin movimientos antes de volver a pedir el tablero. */
 export const BOARD_REFRESH_DELAY_MS = 3000;
 
-/** Movimientos seguidos de la misma persona que quedan como uno en el historial. */
+/**
+ * Movimientos seguidos de la misma persona que quedan como uno en el historial.
+ * También, lo que dura "Deshacer" un archivado sin dejar rastro.
+ */
 export const MERGE_MOVES_MINUTES = 5;
 
 /** Filtro del tablero: los contactos que no tienen responsable. */
@@ -124,5 +134,27 @@ export function moveContactsInBoard<T extends BoardLike>(
       ...moved.map((contact) => ({ ...contact, stageId, stageChangedAt: now })),
       ...board.contacts.filter((contact) => !movedIds.has(contact.id)),
     ],
+  };
+}
+
+/** El tablero sin esos contactos, para mostrar que se archivaron al instante. */
+export function removeContactsFromBoard<
+  T extends BoardLike & { total: number },
+>(board: T, ids: readonly string[]): T {
+  const selected = new Set(ids);
+  const leaving = new Map<string, number>();
+  const contacts = board.contacts.filter((contact) => {
+    if (!selected.has(contact.id)) return true;
+    leaving.set(contact.stageId, (leaving.get(contact.stageId) ?? 0) + 1);
+    return false;
+  });
+  return {
+    ...board,
+    total: board.total - (board.contacts.length - contacts.length),
+    stages: board.stages.map((stage) => ({
+      ...stage,
+      count: stage.count - (leaving.get(stage.id) ?? 0),
+    })),
+    contacts,
   };
 }

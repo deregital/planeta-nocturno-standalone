@@ -1260,6 +1260,8 @@ export const marketingContact = pgTable(
     createdAt: timestamp({ withTimezone: true, mode: 'string' })
       .default(sql`CURRENT_TIMESTAMP`)
       .notNull(),
+    /** Fuera del tablero, sin perder etapa, grupos, notas ni historial. */
+    archivedAt: timestamp({ withTimezone: true, mode: 'string' }),
   },
   (table) => [
     uniqueIndex('marketingContact_dni_key').using(
@@ -1278,6 +1280,20 @@ export const marketingContact = pgTable(
     })
       .onUpdate('cascade')
       .onDelete('restrict'),
+    index('marketingContact_active_idx')
+      .using(
+        'btree',
+        table.stageId.asc().nullsLast().op('uuid_ops'),
+        table.stageChangedAt.desc().nullsFirst().op('timestamptz_ops'),
+      )
+      .where(sql`"archivedAt" IS NULL`),
+    index('marketingContact_archived_idx')
+      .using(
+        'btree',
+        table.archivedAt.desc().nullsFirst().op('timestamptz_ops'),
+        table.id.desc().nullsFirst().op('uuid_ops'),
+      )
+      .where(sql`"archivedAt" IS NOT NULL`),
     index('marketingContact_assigneeId_idx').using(
       'btree',
       table.assigneeId.asc().nullsLast().op('uuid_ops'),
@@ -1345,7 +1361,11 @@ export const marketingActivity = pgTable(
   {
     id: uuid().defaultRandom().primaryKey().notNull(),
     contactId: uuid().notNull(),
-    kind: text().$type<'added' | 'moved' | 'note' | 'assigned'>().notNull(),
+    kind: text()
+      .$type<
+        'added' | 'moved' | 'note' | 'assigned' | 'archived' | 'restored'
+      >()
+      .notNull(),
     /** La nota o, en 'assigned', el nombre del responsable (null: ninguno). */
     note: text(),
     /** Nombres y no ids: se entiende aunque la etapa ya no exista. */

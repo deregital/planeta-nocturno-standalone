@@ -12,7 +12,7 @@ import { after, before, describe, it } from 'node:test';
 
 import { TRPCError } from '@trpc/server';
 
-import { CARDS_PER_STAGE } from '@/lib/marketing/workboard';
+import { ARCHIVED_PER_PAGE, CARDS_PER_STAGE } from '@/lib/marketing/workboard';
 import { callerFor } from '@tests/load/lib/caller';
 import {
   createScenarioDatabase,
@@ -157,6 +157,7 @@ describe('envío desde la base de datos', () => {
     });
     assert.deepEqual(result, {
       added: 5,
+      restored: 0,
       alreadyInBoard: 0,
       stageName: 'Por contactar',
     });
@@ -419,6 +420,122 @@ describe('responsable', () => {
   });
 });
 
+describe('archivados', () => {
+  const kindsOf = async (contactId: string) =>
+    (await admin.marketing.contact(contactId))!.activity.map(
+      (item) => item.kind,
+    );
+  /** Como si se hubieran archivado hace un rato: ya no es "Deshacer". */
+  const age = (contactId: string) =>
+    load.raw.query(
+      `WITH c AS (
+         UPDATE "marketingContact" SET "archivedAt" = "archivedAt" - interval '1 hour'
+         WHERE id = $1 RETURNING id
+       )
+       UPDATE "marketingActivity" a SET "createdAt" = a."createdAt" - interval '1 hour'
+       FROM c WHERE a."contactId" = c.id`,
+      [contactId],
+    );
+
+  it('sale del tablero, queda en archivados y conserva todo', async () => {
+    await admin.marketing.addContacts({ dnis: [dnis[8]!, dnis[9]!] });
+    const card = (await cardOf(dnis[8]!))!;
+    await admin.marketing.addNote({ contactId: card.id, note: 'No atiende' });
+    const before = await board();
+    assert.deepEqual(await admin.marketing.archive({ ids: [card.id] }), {
+      archived: 1,
+    });
+    assert.deepEqual(await admin.marketing.archive({ ids: [card.id] }), {
+      archived: 0,
+    });
+    const after = await board();
+    assert.equal(after.total, before.total - 1);
+    assert.equal(await cardOf(dnis[8]!), undefined);
+    assert.ok(
+      !(
+        await admin.marketing.stageContactIds({ stageId: card.stageId })
+      ).includes(card.id),
+    );
+    const { contacts, total } = await admin.marketing.archived({});
+    assert.equal(total, 1);
+    assert.equal(contacts[0]!.lastNote, 'No atiende');
+    // Alguien con la pantalla vieja no lo mueve.
+    assert.deepEqual(
+      await admin.marketing.move({
+        ids: [card.id],
+        stageId: before.stages[2]!.id,
+      }),
+      { moved: 0 },
+    );
+  });
+
+  it('se devuelve a su etapa, primero, y queda en el historial', async () => {
+    const [archived] = (await admin.marketing.archived({})).contacts;
+    await age(archived!.id);
+    assert.deepEqual(await admin.marketing.restore({ ids: [archived!.id] }), {
+      restored: 1,
+    });
+    const card = (await cardOf(dnis[8]!))!;
+    assert.equal(card.stageId, archived!.stageId);
+    const first = (await board()).contacts.find(
+      (item) => item.stageId === card.stageId,
+    );
+    assert.equal(first?.id, card.id);
+    assert.deepEqual((await kindsOf(card.id)).slice(0, 2), [
+      'restored',
+      'archived',
+    ]);
+    assert.equal((await admin.marketing.archived({})).total, 0);
+  });
+
+  it('deshacer enseguida no deja rastro', async () => {
+    const card = (await cardOf(dnis[9]!))!;
+    const kinds = await kindsOf(card.id);
+    await admin.marketing.archive({ ids: [card.id] });
+    assert.deepEqual(await admin.marketing.restore({ ids: [card.id] }), {
+      restored: 1,
+    });
+    assert.deepEqual(await kindsOf(card.id), kinds);
+    assert.equal((await cardOf(dnis[9]!))!.stageChangedAt, card.stageChangedAt);
+  });
+
+  it('mandarlo de nuevo desde la base lo devuelve a la etapa elegida', async () => {
+    const card = (await cardOf(dnis[9]!))!;
+    await admin.marketing.archive({ ids: [card.id] });
+    const { stages } = await board();
+    const target = stages.find((stage) => stage.id !== card.stageId)!;
+    const sent = await admin.marketing.addContacts({
+      dnis: [dnis[9]!],
+      stageId: target.id,
+    });
+    assert.deepEqual(
+      [sent.added, sent.restored, sent.alreadyInBoard],
+      [0, 1, 0],
+    );
+    assert.equal((await cardOf(dnis[9]!))!.stageId, target.id);
+  });
+
+  it('ver no alcanza para archivar ni devolver', async () => {
+    const viewer = await insertUser(load.raw, 'ORGANIZER');
+    const { rows } = await load.raw.query(
+      `INSERT INTO "accessRole" (name, "baseRole") VALUES ('Sólo mira', 'ORGANIZER') RETURNING id`,
+    );
+    await load.raw.query(
+      `INSERT INTO "accessRolePermission" ("roleId", permission) VALUES ($1, 'marketing:read')`,
+      [rows[0].id],
+    );
+    await load.raw.query(
+      `UPDATE "user" SET "accessRoleId" = $1 WHERE id = $2`,
+      [rows[0].id, viewer],
+    );
+    const caller = callerFor(load.db, { id: viewer, role: 'ORGANIZER' });
+    const ids = [(await cardOf(dnis[9]!))!.id];
+    await caller.marketing.archived({});
+    await expectTrpcError(caller.marketing.archive({ ids }), 'FORBIDDEN');
+    await expectTrpcError(caller.marketing.restore({ ids }), 'FORBIDDEN');
+  });
+});
+
 describe('etapas', () => {
   it('eliminar una etapa pasa sus contactos a otra', async () => {
     const { stages } = await board();
@@ -505,4 +622,63 @@ it('con 15.000 personas el tablero sigue respondiendo rápido', async () => {
     admin.marketing.move({ ids, stageId: target.id }),
   );
   assert.equal(moved, ids.length);
+});
+
+it('con 60.000 archivados, la lista y el tablero siguen rápidos', async () => {
+  const { stages } = await board();
+  await load.raw.query(
+    `INSERT INTO "marketingContact" (dni, "fullName", mail, "phoneNumber", "stageId", "archivedAt")
+     SELECT 'arch-' || g, 'Archivada ' || g, g || '@archivo.test', '+54911' || g, $1,
+       -- Tandas de 100 con la misma hora: archivar varios a la vez.
+       now() - (g / 100) * interval '1 minute'
+     FROM generate_series(1, 60000) g`,
+    [stages[0]!.id],
+  );
+  await load.raw.query('ANALYZE "marketingContact"');
+  const time = async <T>(label: string, work: () => Promise<T>) => {
+    const start = performance.now();
+    const result = await work();
+    const ms = Math.round(performance.now() - start);
+    console.log(`${label}: ${ms} ms`);
+    assert.ok(ms < 4000, `${label} tardó ${ms} ms`);
+    return result;
+  };
+
+  const first = await time('archivados', () => admin.marketing.archived({}));
+  assert.equal(first.total, 60_000);
+
+  // Todas las tandas del principio, sin repetir ni saltear a nadie.
+  const seen = new Set(first.contacts.map((contact) => contact.id));
+  let cursor = first.nextCursor;
+  for (let page = 1; page < 6; page += 1) {
+    const next = await admin.marketing.archived({ cursor });
+    assert.equal(next.total, null);
+    for (const contact of next.contacts) seen.add(contact.id);
+    cursor = next.nextCursor;
+  }
+  assert.equal(seen.size, ARCHIVED_PER_PAGE * 6);
+  const { rows } = await load.raw.query(
+    `SELECT id FROM "marketingContact" WHERE "archivedAt" IS NOT NULL
+     ORDER BY "archivedAt" DESC, id DESC LIMIT $1`,
+    [ARCHIVED_PER_PAGE * 6],
+  );
+  assert.ok(rows.every((row) => seen.has(row.id)));
+
+  const { rows: deep } = await load.raw.query(
+    `SELECT id, "archivedAt"::text AS "archivedAt" FROM "marketingContact"
+     WHERE "archivedAt" IS NOT NULL
+     ORDER BY "archivedAt" DESC, id DESC OFFSET 59970 LIMIT 1`,
+  );
+  const last = await time('última tanda', () =>
+    admin.marketing.archived({ cursor: deep[0] }),
+  );
+  assert.equal(last.contacts.length, 29);
+  assert.equal(last.nextCursor, null);
+
+  const found = await time('buscar archivados', () =>
+    admin.marketing.archived({ search: 'archivada 59999' }),
+  );
+  assert.equal(found.total, 1);
+  await time('tablero con archivados', () => board());
+  await time('tablero con archivados (2)', () => board());
 });

@@ -152,4 +152,31 @@ test('de la base de clientes a la mesa de trabajo, y seguimiento desde el celula
     // Fue y volvió enseguida: no queda en el historial.
     'note',
   ]);
+
+  // Se archiva arrastrando, se encuentra en los archivados y se devuelve.
+  await celular.keyboard.press('Escape');
+  await expect(detalle).toBeHidden();
+  await arrastrarConElDedo(celular, tarjeta, 'Archivar');
+  await expect(tarjeta).toBeHidden();
+  await expect(
+    celular.getByText(`Archivaste a ${persona.fullName}`),
+  ).toBeVisible();
+  await celular.getByRole('link', { name: 'Archivados' }).click();
+  await expect(
+    celular.getByRole('heading', { name: 'Archivados' }),
+  ).toBeVisible();
+  await celular.getByLabel('Buscar contactos').fill(persona.dni);
+  const archivados = celular
+    .getByRole('list', { name: 'Contactos archivados' })
+    .getByRole('listitem');
+  await expect(archivados).toHaveCount(1);
+  await expect(archivados).toContainText('Respondió que viene');
+  await sinDesbordes(celular, 'los archivados');
+  await archivados
+    .getByRole('button', { name: `Devolver a ${persona.fullName} al tablero` })
+    .click();
+  await expect(archivados).toHaveCount(0);
+  await celular.getByRole('button', { name: 'Volver al tablero' }).click();
+  await celular.getByLabel('Buscar contactos').fill(persona.dni);
+  await expect(tarjeta).toHaveCount(1);
 });

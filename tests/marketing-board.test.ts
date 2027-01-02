@@ -10,6 +10,7 @@ import {
   fillWhatsappMessage,
   instagramUrl,
   moveContactsInBoard,
+  removeContactsFromBoard,
   toStageColor,
   whatsappUrl,
 } from '@/lib/marketing/workboard';
@@ -56,6 +57,19 @@ describe('mesa de trabajo', () => {
     );
     assert.equal(whatsappUrl('1122334455'), 'https://wa.me/1122334455');
     assert.equal(whatsappUrl('no tengo', 'Hola'), null);
+  });
+
+  it('al archivar descuenta de la etapa y del total', () => {
+    const next = removeContactsFromBoard({ ...board, total: 81 }, ['1', '3']);
+    assert.equal(next.total, 79);
+    assert.deepEqual(
+      next.stages.map((stage) => stage.count),
+      [79, 0, 0],
+    );
+    assert.deepEqual(
+      next.contacts.map((contact) => contact.id),
+      ['2'],
+    );
   });
 
   it('mueve de varias etapas a la vez y ajusta los totales', () => {

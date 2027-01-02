@@ -51,17 +51,25 @@ function SendForm({
       : assigneeId;
 
   const send = trpc.marketing.addContacts.useMutation({
-    onSuccess: async ({ added, alreadyInBoard, stageName }) => {
+    onSuccess: async ({ added, restored, alreadyInBoard, stageName }) => {
+      const entered = added + restored;
+      const back =
+        restored > 0
+          ? `${restored.toLocaleString('es-AR')} ${restored === 1 ? 'estaba archivado y volvió' : 'estaban archivados y volvieron'}.`
+          : '';
       const already =
         alreadyInBoard > 0
           ? `${alreadyInBoard.toLocaleString('es-AR')} ya ${alreadyInBoard === 1 ? 'estaba y sigue en su etapa' : 'estaban y siguen en su etapa'}.`
-          : undefined;
+          : '';
       toast.success(
-        added > 0
-          ? `${added.toLocaleString('es-AR')} ${added === 1 ? 'contacto entró' : 'contactos entraron'} en ${stageName}`
+        entered > 0
+          ? `${entered.toLocaleString('es-AR')} ${entered === 1 ? 'contacto entró' : 'contactos entraron'} en ${stageName}`
           : `Ya ${alreadyInBoard === 1 ? 'estaba' : 'estaban'} en la ${WORKBOARD_NAME}`,
         {
-          description: added > 0 ? already : undefined,
+          description:
+            entered > 0
+              ? [back, already].filter(Boolean).join(' ') || undefined
+              : undefined,
           action: {
             label: 'Ver',
             onClick: () => router.push(WORKBOARD_PATH as Route),

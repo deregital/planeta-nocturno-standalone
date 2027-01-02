@@ -660,6 +660,9 @@ model MarketingContact {
   assignee       User?                    @relation("USER_X_MARKETING_CONTACT", fields: [assigneeId], references: [id], onDelete: SetNull)
   stageChangedAt DateTime                 @default(dbgenerated("CURRENT_TIMESTAMP")) @db.Timestamptz
   createdAt      DateTime                 @default(dbgenerated("CURRENT_TIMESTAMP")) @db.Timestamptz
+  /// Fuera del tablero, sin perder nada. Los índices parciales que usa están en
+  /// la migración 20270102120000_marketing_archive: Prisma no los expresa.
+  archivedAt     DateTime?                @db.Timestamptz
   groups         MarketingContactXGroup[] @relation("MARKETING_CONTACT_X_GROUP")
   activities     MarketingActivity[]      @relation("MARKETING_CONTACT_X_ACTIVITY")
 
@@ -696,7 +699,7 @@ model MarketingActivity {
   id        String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   contactId String           @db.Uuid
   contact   MarketingContact @relation("MARKETING_CONTACT_X_ACTIVITY", fields: [contactId], references: [id], onDelete: Cascade)
-  /// 'added', 'moved', 'note' o 'assigned'.
+  /// 'added', 'moved', 'note', 'assigned', 'archived' o 'restored'.
   kind      String
   /// La nota o, en 'assigned', el nombre del responsable (null: ninguno).
   note      String?

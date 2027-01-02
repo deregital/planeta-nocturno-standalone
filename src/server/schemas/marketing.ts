@@ -55,6 +55,11 @@ export const boardInputSchema = boardFilterSchema.extend({
     .default(CARDS_PER_STAGE),
 });
 
+export const archivedInputSchema = boardFilterSchema.extend({
+  /** El último de la tanda anterior. */
+  cursor: z.object({ archivedAt: z.string().max(40), id: z.uuid() }).nullish(),
+});
+
 export const stageContactIdsSchema = boardFilterSchema.extend({
   stageId: z.uuid(),
 });
@@ -84,7 +89,7 @@ export const assignContactsSchema = z.object({
   assigneeId: z.uuid().nullable(),
 });
 
-export const removeContactsSchema = z.object({ ids: contactIdsSchema });
+export const contactIdsInputSchema = z.object({ ids: contactIdsSchema });
 
 export const setContactsGroupSchema = z.object({
   ids: contactIdsSchema,
